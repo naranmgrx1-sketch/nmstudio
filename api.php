@@ -1,22 +1,12 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/includes/bootstrap.php';
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
-
-$secureCookie = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-ini_set('session.use_strict_mode', '1');
-ini_set('session.use_only_cookies', '1');
-session_set_cookie_params([
-    'lifetime' => 0,
-    'path' => '/',
-    'secure' => $secureCookie,
-    'httponly' => true,
-    'samesite' => 'Strict',
-]);
-session_start();
 
 function respond(int $status, array $body): void
 {
@@ -55,11 +45,34 @@ function public_user(array $user): array
 
 function require_user(): array
 {
-    if (!isset($_SESSION['user_id'], $_SESSION['role'])) {
+    if (!isset($_SESSION['user_id']) || !ctype_digit((string) $_SESSION['user_id'])) {
         respond(401, ['success' => false, 'error' => 'Sign in to use this action.']);
     }
 
-    return ['id' => (int) $_SESSION['user_id'], 'role' => (string) $_SESSION['role']];
+    $statement = app_db()->prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1');
+    $statement->execute([(int) $_SESSION['user_id']]);
+    $user = $statement->fetch();
+    if (!$user || !in_array((string) ($user['role'] ?? ''), ['admin', 'customer'], true)) {
+        respond(403, ['success' => false, 'error' => 'This action is available to the NM Studio owner only.']);
+    }
+
+    if ($user['role'] === 'admin') {
+        if (!app_is_owner($user)) {
+            respond(403, ['success' => false, 'error' => 'This account is not the configured NM Studio owner.']);
+        }
+        $user['role'] = 'owner';
+    }
+    $_SESSION['role'] = $user['role'];
+    return ['id' => (int) $user['id'], 'role' => $user['role']];
+}
+
+function require_owner(): array
+{
+    $user = require_user();
+    if ($user['role'] !== 'owner') {
+        respond(403, ['success' => false, 'error' => 'This action is available to the NM Studio owner only.']);
+    }
+    return $user;
 }
 
 function require_csrf(): void
@@ -73,36 +86,95 @@ function require_csrf(): void
 
 function start_user_session(array $user): array
 {
-    session_regenerate_id(true);
-    $_SESSION['user_id'] = (int) $user['id'];
-    $_SESSION['role'] = $user['role'] === 'admin' ? 'admin' : 'customer';
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-
+    app_start_user_session($user);
+    $user['role'] = $_SESSION['role'];
     return ['user' => public_user($user), 'csrfToken' => $_SESSION['csrf_token']];
 }
 
-try {
-    $dsn = getenv('NM_DB_DSN') ?: 'mysql:host=127.0.0.1;port=3306;dbname=nmstudio_db;charset=utf8mb4';
-    $dbUser = getenv('NM_DB_USER');
-    $dbPassword = getenv('NM_DB_PASSWORD');
-    $pdo = new PDO(
-        $dsn,
-        $dbUser === false ? 'root' : $dbUser,
-        $dbPassword === false ? '' : $dbPassword,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]
-    );
+function request_owner(): array
+{
+    $user = require_user();
+    if ($user['role'] !== 'owner') {
+        respond(403, ['success' => false, 'error' => 'Only the NM Studio owner may perform this action.']);
+    }
+    return $user;
+}
 
-    $action = isset($_GET['action']) ? (string) $_GET['action'] : '';
-    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+function delete_track_record(PDO $pdo, int $trackId): array
+{
+    $statement = $pdo->prepare(
+        'SELECT t.id, t.title, t.audio_path, t.thumbnail_path, v.video_path, v.audio_path AS video_audio_path
+         FROM tracks t LEFT JOIN media_videos v ON v.track_id = t.id
+         WHERE t.id = ? LIMIT 1'
+    );
+    $statement->execute([$trackId]);
+    $track = $statement->fetch();
+    if (!$track) {
+        respond(404, ['success' => false, 'error' => 'That song was not found.']);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $playlistRows = $pdo->query('SELECT id, track_ids FROM playlists')->fetchAll();
+        $playlistUpdate = $pdo->prepare('UPDATE playlists SET track_ids = ? WHERE id = ?');
+        foreach ($playlistRows as $playlist) {
+            $ids = json_decode((string) $playlist['track_ids'], true);
+            if (!is_array($ids)) {
+                continue;
+            }
+            $nextIds = array_values(array_filter(
+                array_map('strval', $ids),
+                static function (string $id) use ($trackId): bool {
+                    return $id !== (string) $trackId;
+                }
+            ));
+            if (count($nextIds) !== count($ids)) {
+                $playlistUpdate->execute([json_encode($nextIds, JSON_THROW_ON_ERROR), (int) $playlist['id']]);
+            }
+        }
+        $pdo->prepare('DELETE FROM user_likes WHERE track_id = ?')->execute([$trackId]);
+        $pdo->prepare('DELETE FROM listening_history WHERE track_id = ?')->execute([$trackId]);
+        $pdo->prepare('DELETE FROM media_videos WHERE track_id = ?')->execute([$trackId]);
+        $pdo->prepare('DELETE FROM tracks WHERE id = ?')->execute([$trackId]);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+
+    foreach (array_unique(array_filter([
+        (string) ($track['audio_path'] ?? ''),
+        (string) ($track['video_audio_path'] ?? ''),
+        (string) ($track['video_path'] ?? ''),
+        (string) ($track['thumbnail_path'] ?? ''),
+    ])) as $path) {
+        app_delete_media_file($path);
+    }
+    return ['deleted' => true, 'title' => (string) $track['title']];
+}
+
+$action = isset($_GET['action']) ? (string) $_GET['action'] : '';
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+try {
+    $pdo = app_db();
 
     if ($action === 'logout' && $method === 'POST') {
         require_user();
         require_csrf();
         $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $params['path'],
+                'domain' => $params['domain'],
+                'secure' => $params['secure'],
+                'httponly' => $params['httponly'],
+                'samesite' => $params['samesite'] ?? 'Strict',
+            ]);
+        }
         session_destroy();
         respond(200, ['success' => true, 'data' => ['signedOut' => true]]);
     }
@@ -110,8 +182,8 @@ try {
     if (in_array($action, ['tracks', 'playlists'], true) && $method === 'POST') {
         $requestUser = require_user();
         require_csrf();
-        if ($action === 'tracks' && $requestUser['role'] !== 'admin') {
-            respond(403, ['success' => false, 'error' => 'Only studio administrators may change the shared catalog.']);
+        if ($action === 'tracks' && $requestUser['role'] !== 'owner') {
+            respond(403, ['success' => false, 'error' => 'Only the NM Studio owner may change the shared catalog.']);
         }
     }
 
@@ -120,8 +192,56 @@ try {
         respond(200, ['success' => true, 'status' => 'ok', 'database' => 'nmstudio_db']);
     }
 
+    if ($action === 'session' && $method === 'GET') {
+        if (!isset($_SESSION['user_id']) || !ctype_digit((string) $_SESSION['user_id'])) {
+            respond(200, [
+                'success' => true,
+                'data' => ['user' => null, 'csrfToken' => app_csrf_token()],
+            ]);
+        }
+        $statement = $pdo->prepare('SELECT id, name, email, role FROM users WHERE id = ? LIMIT 1');
+        $statement->execute([(int) $_SESSION['user_id']]);
+        $user = $statement->fetch();
+        if (!$user || !in_array((string) ($user['role'] ?? ''), ['admin', 'customer'], true)) {
+            app_logout_user();
+            respond(200, ['success' => true, 'data' => ['user' => null, 'csrfToken' => '']]);
+        }
+        if ($user['role'] === 'admin') {
+            if (!app_is_owner($user)) {
+                app_logout_user();
+                respond(200, ['success' => true, 'data' => ['user' => null, 'csrfToken' => '']]);
+            }
+            $user['role'] = 'owner';
+        }
+        $_SESSION['role'] = $user['role'];
+        respond(200, [
+            'success' => true,
+            'data' => [
+                'user' => public_user($user),
+                'csrfToken' => app_csrf_token(),
+            ],
+        ]);
+    }
+
     if ($action === 'tracks' && $method === 'GET') {
-        $rows = $pdo->query('SELECT id, title, artist, album, mood, source_type, audio_url, created_at FROM tracks ORDER BY created_at DESC, id DESC')->fetchAll();
+        $owner = false;
+        if (isset($_SESSION['user_id']) && ctype_digit((string) $_SESSION['user_id'])) {
+            $sessionStatement = $pdo->prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1');
+            $sessionStatement->execute([(int) $_SESSION['user_id']]);
+            $sessionUser = $sessionStatement->fetch();
+            $owner = (bool) ($sessionUser && $sessionUser['role'] === 'admin' && app_is_owner($sessionUser));
+        }
+        $where = $owner ? '' : 'WHERE t.published = 1';
+        $videoPathSelect = $owner ? 'v.video_path' : 'NULL AS video_path';
+        $rows = $pdo->query(
+            'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url, t.audio_path,
+                    t.description, t.thumbnail_path, t.media_type, t.published, t.created_at,
+                    v.id AS video_id, ' . $videoPathSelect . '
+             FROM tracks t
+             LEFT JOIN media_videos v ON v.track_id = t.id
+             ' . $where . '
+             ORDER BY t.created_at DESC, t.id DESC'
+        )->fetchAll();
         respond(200, ['success' => true, 'data' => $rows]);
     }
 
@@ -132,25 +252,41 @@ try {
         $album = trim((string) ($data['album'] ?? ''));
         if (($data['deleted'] ?? false) === true) {
             if (isset($data['id']) && ctype_digit((string) $data['id'])) {
-                $statement = $pdo->prepare('DELETE FROM tracks WHERE id = ?');
-                $statement->execute([(int) $data['id']]);
+                request_owner();
+                respond(200, ['success' => true, 'data' => delete_track_record($pdo, (int) $data['id'])]);
             } else {
                 respond(422, ['success' => false, 'error' => 'A valid track ID is required for deletion.']);
             }
-            respond(200, ['success' => true, 'data' => ['deleted' => true]]);
         }
         $mood = trim((string) ($data['mood'] ?? ''));
         $sourceType = trim((string) ($data['source_type'] ?? ''));
         $audioUrl = trim((string) ($data['audio_url'] ?? ''));
-        if ($title === '' || $artist === '' || strlen($title) > 320 || strlen($artist) > 320 ||
-            strlen($album) > 255 || strlen($mood) > 128 || strlen($audioUrl) > 2048) {
+        $audioPath = trim((string) ($data['audio_path'] ?? ''));
+        if ($title === '' || $artist === '' || strlen($title) > 150 || strlen($artist) > 120 ||
+            strlen($album) > 255 || strlen($mood) > 60 || strlen($audioUrl) > 2048) {
             respond(422, ['success' => false, 'error' => 'Track title, artist, mood, or audio URL is invalid or too long.']);
         }
-        if (!in_array($sourceType, ['synth', 'local', 'url', 'database'], true)) {
+        if (!in_array($sourceType, ['synth', 'local', 'url', 'upload', 'database'], true)) {
             $sourceType = 'database';
         }
-        if ($sourceType === 'url' && ($audioUrl === '' || !filter_var($audioUrl, FILTER_VALIDATE_URL) ||
-            !in_array(strtolower((string) parse_url($audioUrl, PHP_URL_SCHEME)), ['http', 'https'], true))) {
+        if ($sourceType === 'upload') {
+            $sourceType = 'url';
+        }
+        if ($audioPath !== '' && (
+            !str_starts_with($audioPath, 'uploads/') ||
+            str_contains($audioPath, '..') ||
+            preg_match('#^uploads/[A-Za-z0-9._-]+$#', $audioPath) !== 1
+        )) {
+            respond(422, ['success' => false, 'error' => 'The uploaded audio path is invalid.']);
+        }
+        $audioParts = $audioUrl === '' ? [] : parse_url($audioUrl);
+        if ($sourceType === 'url' && $audioUrl === '' && $audioPath === '') {
+            respond(422, ['success' => false, 'error' => 'A playable audio URL or uploaded audio path is required.']);
+        }
+        if ($sourceType === 'url' && $audioUrl !== '' &&
+            (!filter_var($audioUrl, FILTER_VALIDATE_URL) || !is_array($audioParts) ||
+                isset($audioParts['user']) || isset($audioParts['pass']) ||
+                !in_array(strtolower((string) ($audioParts['scheme'] ?? '')), ['http', 'https'], true))) {
             respond(422, ['success' => false, 'error' => 'Audio URLs must be valid HTTP or HTTPS links.']);
         }
 
@@ -167,23 +303,43 @@ try {
         }
 
         if ($existing !== false && $existing !== null) {
-            $statement = $pdo->prepare('UPDATE tracks SET title = ?, artist = ?, album = ?, mood = ?, source_type = ?, audio_url = ? WHERE id = ?');
-            $statement->execute([$title, $artist, $album, $mood, $sourceType, $audioUrl, $existing]);
+            $statement = $pdo->prepare(
+                'UPDATE tracks SET title = ?, artist = ?, album = ?, mood = ?, source_type = ?, audio_url = ?, audio_path = ? WHERE id = ?'
+            );
+            $statement->execute([$title, $artist, $album, $mood, $sourceType, $audioUrl, $audioPath, $existing]);
             $id = $existing;
         } else {
-            $statement = $pdo->prepare('INSERT INTO tracks (title, artist, album, mood, source_type, audio_url) VALUES (?, ?, ?, ?, ?, ?)');
-            $statement->execute([$title, $artist, $album, $mood, $sourceType, $audioUrl]);
+            $statement = $pdo->prepare(
+                'INSERT INTO tracks (title, artist, album, mood, source_type, audio_url, audio_path)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            $statement->execute([$title, $artist, $album, $mood, $sourceType, $audioUrl, $audioPath]);
             $id = $pdo->lastInsertId();
         }
         respond(200, ['success' => true, 'data' => ['id' => (string) $id]]);
     }
 
     if ($action === 'playlists' && $method === 'GET') {
-        $requestUser = require_user();
-        $statement = $pdo->prepare(
-            'SELECT id, user_id, name, track_ids, created_at FROM playlists WHERE user_id = ? OR (user_id IS NULL AND ? = ?) ORDER BY created_at DESC, id DESC'
-        );
-        $statement->execute([$requestUser['id'], $requestUser['role'], 'admin']);
+        $requestUser = null;
+        if (isset($_SESSION['user_id']) && ctype_digit((string) $_SESSION['user_id'])) {
+            $userQuery = $pdo->prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1');
+            $userQuery->execute([(int) $_SESSION['user_id']]);
+            $candidate = $userQuery->fetch();
+            if ($candidate && in_array((string) $candidate['role'], ['admin', 'customer'], true) &&
+                ($candidate['role'] === 'customer' || app_is_owner($candidate))) {
+                $requestUser = ['id' => (int) $candidate['id']];
+            }
+        }
+        if ($requestUser) {
+            $statement = $pdo->prepare(
+                'SELECT id, user_id, name, track_ids, created_at FROM playlists WHERE user_id = ? OR user_id IS NULL ORDER BY created_at DESC, id DESC'
+            );
+            $statement->execute([$requestUser['id']]);
+        } else {
+            $statement = $pdo->query(
+                'SELECT id, user_id, name, track_ids, created_at FROM playlists WHERE user_id IS NULL ORDER BY created_at DESC, id DESC'
+            );
+        }
         $rows = $statement->fetchAll();
         foreach ($rows as &$row) {
             $decoded = json_decode((string) $row['track_ids'], true);
@@ -220,8 +376,8 @@ try {
         })) {
             respond(422, ['success' => false, 'error' => 'Playlist track_ids must contain at most 500 string or integer IDs.']);
         }
-        if (strlen($name) > 180) {
-            respond(422, ['success' => false, 'error' => 'Playlist names must be at most 180 bytes.']);
+        if (strlen($name) > 120) {
+            respond(422, ['success' => false, 'error' => 'Playlist names must be at most 120 bytes.']);
         }
         $encodedTrackIds = json_encode(array_values($trackIds), JSON_UNESCAPED_SLASHES);
 
@@ -249,47 +405,79 @@ try {
         respond(200, ['success' => true, 'data' => ['id' => (string) $id]]);
     }
 
+    if ($action === 'login' && $method === 'POST') {
+        require_csrf();
+        $data = request_data();
+        $identifier = strtolower(trim((string) ($data['identifier'] ?? $data['email'] ?? '')));
+        $password = (string) ($data['password'] ?? '');
+        if ($identifier === '' || strlen($identifier) > 150 || strlen($password) > 1024) {
+            respond(422, ['success' => false, 'error' => 'The sign-in details are invalid.']);
+        }
+        $ipRateBucket = app_auth_rate_limit_key('login-ip');
+        $identityRateBucket = app_auth_rate_limit_key('login-user', $identifier);
+        if (app_auth_rate_limited($ipRateBucket, 30, 15) ||
+            app_auth_rate_limited($identityRateBucket, 10, 15)) {
+            respond(429, ['success' => false, 'error' => 'Too many sign-in attempts. Try again later.']);
+        }
+        $statement = $pdo->prepare(
+            "SELECT id, name, email, password_hash, role FROM users
+             WHERE role IN ('admin', 'customer') AND (email = ? OR name = ?)
+             ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END LIMIT 1"
+        );
+        $statement->execute([$identifier, $identifier, $identifier]);
+        $user = $statement->fetch();
+        if (!$user || ($user['role'] === 'admin' && !app_is_owner($user)) ||
+            !password_verify($password, (string) $user['password_hash'])) {
+            app_record_auth_attempt($ipRateBucket);
+            app_record_auth_attempt($identityRateBucket);
+            respond(401, ['success' => false, 'error' => 'Those sign-in details do not match an NM Studio account.']);
+        }
+        app_clear_auth_attempts($identityRateBucket);
+        respond(200, ['success' => true, 'data' => start_user_session($user)]);
+    }
+
     if ($action === 'register' && $method === 'POST') {
+        require_csrf();
         $data = request_data();
         $name = trim((string) ($data['name'] ?? ''));
         $email = strtolower(trim((string) ($data['email'] ?? '')));
         $password = (string) ($data['password'] ?? '');
-        $role = 'customer';
-        if ($name === '' || strlen($name) > 200 || strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL) ||
-            strlen($password) < 8 || strlen($password) > 1024) {
-            respond(422, ['success' => false, 'error' => 'Enter a name, valid email, and password of at least 8 characters.']);
+        if (strlen($name) < 2 || strlen($name) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) ||
+            strlen($email) > 150 || strlen($password) < 8 || strlen($password) > 1024) {
+            respond(422, ['success' => false, 'error' => 'Use a display name, valid email, and password of at least 8 characters.']);
         }
-        $statement = $pdo->prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)');
+        $ipRateBucket = app_auth_rate_limit_key('register-ip');
+        $identityRateBucket = app_auth_rate_limit_key('register-email', $email);
+        if (app_auth_rate_limited($ipRateBucket, 10, 60) ||
+            app_auth_rate_limited($identityRateBucket, 3, 60)) {
+            respond(429, ['success' => false, 'error' => 'Too many account requests. Try again later.']);
+        }
+        $existing = $pdo->prepare('SELECT 1 FROM users WHERE email = ? OR name = ? LIMIT 1');
+        $existing->execute([$email, $name]);
+        if ($existing->fetchColumn()) {
+            app_record_auth_attempt($ipRateBucket);
+            app_record_auth_attempt($identityRateBucket);
+            respond(409, ['success' => false, 'error' => 'An account already uses that email or display name.']);
+        }
+        $statement = $pdo->prepare(
+            'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)'
+        );
         try {
-            $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role]);
+            $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), 'customer']);
         } catch (PDOException $error) {
-            if ($error->getCode() === '23000') {
-                respond(409, ['success' => false, 'error' => 'An account with that email already exists.']);
+            if ((int) ($error->errorInfo[1] ?? 0) === 1062) {
+                respond(409, ['success' => false, 'error' => 'An account already uses that email or display name.']);
             }
             throw $error;
         }
-        $user = ['id' => $pdo->lastInsertId(), 'name' => $name, 'email' => $email, 'role' => $role];
+        $statement = $pdo->prepare('SELECT id, name, email, role FROM users WHERE email = ? LIMIT 1');
+        $statement->execute([$email]);
+        $user = $statement->fetch();
+        app_clear_auth_attempts($identityRateBucket);
         respond(201, ['success' => true, 'data' => start_user_session($user)]);
     }
 
-    if ($action === 'login' && $method === 'POST') {
-        $data = request_data();
-        $identifier = strtolower(trim((string) ($data['identifier'] ?? $data['email'] ?? '')));
-        $password = (string) ($data['password'] ?? '');
-        if ($identifier === '' || strlen($identifier) > 254 || strlen($password) > 1024) {
-            respond(422, ['success' => false, 'error' => 'The sign-in details are invalid.']);
-        }
-        $statement = $pdo->prepare('SELECT id, name, email, password_hash, role FROM users WHERE email = ? OR name = ? LIMIT 1');
-        $statement->execute([$identifier, $identifier]);
-        $user = $statement->fetch();
-        if (!$user || !password_verify($password, $user['password_hash'])) {
-            respond(401, ['success' => false, 'error' => 'That email or username and password do not match an account.']);
-        }
-        $user['role'] = $user['role'] === 'admin' ? 'admin' : 'customer';
-        respond(200, ['success' => true, 'data' => start_user_session($user)]);
-    }
-
-    if (!in_array($action, ['health', 'tracks', 'playlists', 'register', 'login', 'logout'], true)) {
+    if (!in_array($action, ['health', 'session', 'tracks', 'playlists', 'login', 'register', 'logout'], true)) {
         respond(404, ['success' => false, 'error' => 'Unknown API action.']);
     }
     header('Allow: ' . ($action === 'health' || $method === 'GET' ? 'GET' : 'GET, POST'));

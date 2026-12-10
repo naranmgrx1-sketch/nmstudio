@@ -1,1 +1,21 @@
 DirectoryIndex index.php index.html
+Options -Indexes
+
+<IfModule headers_module>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set X-Permitted-Cross-Domain-Policies "none"
+  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https: blob:; connect-src 'self' https:"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTP:X-Forwarded-Proto} == 'https'"
+</IfModule>
+
+RewriteEngine On
+RewriteRule ^(?:\.git|database|includes)(?:/|$) - [F,NC,L]
+RewriteRule ^\. - [F,NC,L]
+
+<FilesMatch "(?i)^(?:README(?:\..*)?|.*\.(?:md|sql|ini|log|bak|old|dist))$">
+  Require all denied
+</FilesMatch>

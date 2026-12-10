@@ -30,7 +30,7 @@ if ($album !== '') {
     $conditions[] = 'album = ?';
     $params[] = $album;
 }
-$sql = 'SELECT id, title, artist, album, mood, source_type, audio_url FROM tracks';
+$sql = 'SELECT id, title, artist, album, mood, source_type, audio_url, audio_path, description, thumbnail_path, media_type FROM tracks WHERE published = 1';
 if ($conditions) {
     $sql .= ' WHERE ' . implode(' AND ', $conditions);
 }

@@ -178,12 +178,13 @@
   .topbar { height: 56px; flex-basis: 56px; padding: 0 12px; gap: 9px; }
   .mobile-nav { display: flex; flex: 0 0 39px; align-items: stretch; gap: 5px; overflow-x: auto; padding: 4px 10px 5px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
   .mobile-nav::-webkit-scrollbar { display: none; }
-  .mobile-nav button { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 9px; cursor: pointer; }
-  .mobile-nav button span { color: #a4a69c; font-size: 12px; }
+  .mobile-nav button, .mobile-nav a { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 9px; cursor: pointer; }
+  .mobile-nav button span, .mobile-nav a span { color: #a4a69c; font-size: 12px; }
   .mobile-nav button.active { background: #252720; color: var(--ink); }
   .mobile-nav button.active span { color: var(--acid); }
   .mobile-nav button.mobile-logout { border: 1px solid rgba(228,154,126,.14); color: #e8a691; }
   .mobile-nav button.mobile-logout span { color: #e8a691; }
+  .mobile-nav button.mobile-logout, .mobile-nav button.mobile-logout:hover { border: 1px solid rgba(192, 132, 252, .2); color: #e9d5ff; }
   .mobile-brand { display: flex; white-space: nowrap; }
   .search-box { flex: 1; width: auto; gap: 6px; padding: 0 8px; }
   .search-box kbd { display: none; }

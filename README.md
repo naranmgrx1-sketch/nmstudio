@@ -1,82 +1,62 @@
 # NMStudio
 
-NM Studio is a purple-glass listening platform with a vanilla JavaScript player and a PHP/MySQL multi-page experience for authenticated customers and studio administrators.
+NM Studio is a purple-glass music catalog and player with public guest listening and PHP/MySQL owner-only catalog management.
 
 ## Run it
 
-Open `index.html` in a modern browser for the classic local player. To use the PHP pages, place the project under XAMPP's `htdocs` folder and open `http://localhost/nmstudio/`; Apache uses `index.php` as the entry point. Audio playback and uploaded-file persistence work best in a current Chromium, Firefox, or Safari browser.
+Keep XAMPP Apache and MySQL running and open `http://localhost/nmstudio/` or `http://localhost/`. Apache uses this repository as its document root, so the project does not need a second copy under `C:\xampp\htdocs`. The public player does not require an account. Use a current Chromium, Firefox, or Safari browser for audio playback.
 
-## Create an account
+## Public quick tunnel
 
-Choose **Create account** on the sign-in screen to create a customer account. Sign in with either your email or account name. Admin access is reserved for an account whose database role is set to `admin`; offline admin sign-in can be configured in `js/auth.js`. NMStudio asks you to sign in each time the page is opened.
+After Apache and MySQL are running, start a temporary Cloudflare HTTPS tunnel with:
+
+```powershell
+& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://localhost/ --no-autoupdate
+```
+
+Cloudflare prints a `trycloudflare.com` URL. Quick-tunnel URLs are temporary and may change when the tunnel restarts. The tunnel forwards only the NM Studio HTTP origin; MySQL port 3306 and phpMyAdmin are not published.
+
+## Listener and owner access
+
+Public listeners can create a customer account from the main player or `auth/public.php`. Listener accounts can manage their own profile, likes, listening history, and playlists. Private management remains available at `auth/login.php` and accepts only the single database account with role `admin`; owner access is denied if the database contains more than one such account. Passwords remain database hashes and are never embedded in JavaScript.
 
 ## What’s included
 
-- Search across songs, album groupings, artists, and playlists in your local library; recently played history is available separately.
-- Built-in Web Audio synth previews, local audio files, and direct audio URLs.
+- Public search across songs, albums, artists, and playlists in the catalog.
+- Authorized audio files and direct audio URLs.
 - Playback queue, seek, volume, shuffle, repeat, a live visualizer, and three-band EQ.
-- Studio controls for publishing audio, URLs, and synth previews, plus JSON backup and restore.
-- Admin database dashboard with local-only status, connection configuration, backup controls, and a filterable storage inspector.
-- Sign-in on each app launch, with visible logout actions on desktop and mobile.
-- Nepali artist discovery links for Sujan Chapagain, Yabesh Thapa, Sabin Rai, and Purna Rai.
-- Local browser storage using `localStorage` and IndexedDB where available.
+- Owner-only PHP tools for catalog editing, licensed audio upload, albums, artists, and settings.
+- Device-local likes, playlists, recently played tracks, and playback preferences.
 - Keyboard controls: `/` focuses search, Space toggles playback, and Alt+Left/Right skips tracks.
 
 ## Local XAMPP database
 
-NMStudio's customer, admin, and auth pages use PHP sessions and a local MySQL database. The classic player can also use the JSON API in `api.php`; the browser never connects directly to MySQL. Keep XAMPP's Apache and MySQL services running and put the project files at:
+NMStudio's owner pages and JSON API use PHP sessions and local MySQL. The browser never connects directly to MySQL. The Apache document root must point to this project folder:
 
 ```text
 C:\xampp\htdocs\nmstudio
 ```
 
-You can copy the project contents there, or create a Windows directory junction from an Administrator or developer terminal:
+The API and PHP pages connect to `127.0.0.1:3306` and database `nmstudio_db`. The current XAMPP setup supplies a dedicated `nmstudio_app` account through the administrator-restricted `C:\xampp\apache\conf\extra\httpd-nmstudio.conf`; the password is never stored in this repository or browser code. Configure `NM_DB_DSN`, `NM_DB_USER`, and `NM_DB_PASSWORD` in the PHP/Apache environment when using a different database account. Ensure PHP's `pdo_mysql` and `fileinfo` extensions are enabled in XAMPP. The existing database should have `users` (`id`, `name`, `email`, `password_hash`, `role`, `created_at`), `tracks` (`id`, `title`, `artist`, `mood`, `source_type`, `audio_url`, `created_at`), and `playlists` (`id`, `user_id`, `name`, `track_ids`, `created_at`) tables. IDs should be auto-incrementing, and `track_ids` should be a JSON or text column.
 
-```text
-mklink /J C:\xampp\htdocs\nmstudio "C:\path\to\NM"
-```
+Apply `database/migrations/001_multi_page_platform.sql` once to an existing database before using album metadata, likes, listening history, preferences, or authentication rate limits. It only adds a column and tables; it does not drop tables or rewrite existing rows. Keep a database backup before schema changes.
 
-The API and PHP pages default to `127.0.0.1:3306`, database `nmstudio_db`, user `root`, and an empty password for local XAMPP development. Configure `NM_DB_DSN`, `NM_DB_USER`, and `NM_DB_PASSWORD` in the PHP/Apache environment when using a non-default database account; never put production credentials in browser code or commit them. Ensure PHP's `pdo_mysql` and `fileinfo` extensions are enabled in XAMPP. The existing database should have `users` (`id`, `name`, `email`, `password_hash`, `role`, `created_at`), `tracks` (`id`, `title`, `artist`, `mood`, `source_type`, `audio_url`, `created_at`), and `playlists` (`id`, `user_id`, `name`, `track_ids`, `created_at`) tables. IDs should be auto-incrementing, and `track_ids` should be a JSON or text column.
+After confirming that the existing users and tracks have no orphaned related rows, apply `database/migrations/002_add_relationships.sql` once. It aligns related ID types and adds cascading foreign keys; it does not remove or rewrite catalog data.
 
-Before using the multi-page app, apply the additive migration in `database/migrations/001_multi_page_platform.sql` once to the existing database. It adds album metadata and per-user likes, listening history, and preferences; it does not drop or rewrite existing tables. Keep a database backup before schema changes. The migration deliberately avoids foreign keys because the current database's concrete ID column types cannot be inspected from this workspace.
+Open [http://localhost/nmstudio/](http://localhost/nmstudio/) to browse and listen to published tracks. Owner tools are under `admin/`, owner sign-in is under `auth/login.php`, and JSON endpoints are under `api/`. Check the PHP/MySQL connection at [http://localhost/nmstudio/api.php?action=health](http://localhost/nmstudio/api.php?action=health); a working setup returns JSON with `"success": true` and `"status": "ok"`.
 
-Open [http://localhost/nmstudio/](http://localhost/nmstudio/) to use the PHP multi-page app. Customer pages live under `customer/`, admin tools under `admin/`, sign-in/registration under `auth/`, and JSON endpoints under `api/`. The classic client remains available at `/nmstudio/index.html`. Check the PHP/MySQL connection directly at [http://localhost/nmstudio/api.php?action=health](http://localhost/nmstudio/api.php?action=health); a working setup returns JSON with `"success": true` and `"status": "ok"`.
+The PHP app uses Secure/HttpOnly/SameSite session cookies, CSRF tokens for mutations, prepared SQL statements, and server-side role checks. Login and registration attempts are limited per client and identity. Owner access requires exactly one row with the legacy database role `admin`; listener accounts use the `customer` role and cannot access owner tools. Do not create additional `admin` rows. HTTPS requests fail closed unless `NM_DB_USER` and `NM_DB_PASSWORD` identify a non-root database account. Public deployment additionally requires HTTPS, server hardening, secure environment configuration, and a reviewed deployment setup.
 
-The app loads server tracks and playlists when available and sends new or changed catalog entries to the API. Browser-local data remains available and is merged with the server catalog. If the API or database is unreachable, the app continues using `localStorage` and IndexedDB; local uploaded audio remains in IndexedDB and is not uploaded to MySQL. Account registration/login use the API when it responds, and use the existing device-local account store when the server is offline.
+Owner uploads accept a restricted set of audio formats up to 20 MB and store generated filenames under `uploads/`. Video uploads accept MP4, WebM, and MOV up to 200 MB, generate a thumbnail, and extract browser-playable FLAC audio with FFmpeg. Set `NM_FFMPEG_PATH` in the Apache environment when FFmpeg is not on the system path. The folder denies script execution through Apache; keep it non-executable in any other web server as well. No Spotify or other licensed streaming playback API is configured.
 
-The PHP app uses HttpOnly/SameSite session cookies, CSRF tokens for mutations, prepared SQL statements, and user-scoped playlists, likes, history, and preferences. Admin catalog writes and uploads require a database account with the `admin` role; registration always creates customer accounts. Grant admin access only through a trusted database administration tool. The PHP app is a local-development integration, not a production-ready public service: public deployment additionally requires HTTPS, server hardening, operational rate limits, secure environment configuration, and a reviewed deployment setup.
+Apply `database/migrations/003_add_audio_paths.sql` and `database/migrations/004_add_video_media.sql` once to add canonical audio paths, publication fields, thumbnails, and video metadata. Both migrations are additive and preserve existing tracks.
 
-Admin uploads accept a restricted set of audio formats up to 20 MB and store generated filenames under `uploads/`. The folder denies script execution through Apache; keep it non-executable in any other web server as well. No Spotify or other licensed streaming playback API is configured.
-
-## Database & sync
-
-The admin database dashboard includes a connection check for the local PHP API. Its optional full-backup push/pull and per-track adapter actions still require a separately installed trusted adapter:
-
-A trusted integration can provide `window.NMStudioDbAdapter` before `js/databaseStudio.js` initializes:
-
-```js
-window.NMStudioDbAdapter = {
-  async testConnection(config) {
-    // Return true or { connected: true, latencyMs: 42 } only after verifying a real connection.
-  },
-  async pushBackup(backup, config) {
-    // Return true or { success: true } only after the server confirms the write.
-  },
-  async pullBackup(config) {
-    // Return a compatible NMStudio JSON backup (or { backup }).
-  },
-  async syncTrack(track, config) {
-    // Optional per-track inspector action; return true or { success: true } after confirmation.
-  }
-};
-```
-
-The form saves non-secret connection fields in browser storage. Passwords/API tokens are not persisted; if an adapter is installed, a secret entered in the form is passed to it only when the user explicitly runs an adapter operation. Do not put real credentials or database connection code in public client-side files. Prefer a secured server-side API for production.
+The owner dashboard lists uploaded songs and videos and requires confirmation before deleting a track. Deletion removes the database record, playlist references, likes/history references, and associated audio/video/thumbnail files. Customers cannot invoke deletion and only receive published tracks from the catalog API.
 
 ## Privacy and security
 
-The classic browser-only player stores accounts and music data locally; local-only passwords are salted and hashed with PBKDF2, but browser-local accounts are not secure authentication or access control. Existing plaintext local credentials are migrated after their next successful sign-in. The pre-existing shared browser library is assigned to the first account that signs in after the account-isolation update; afterward, each browser account has separate playlists, likes, history, and preferences. The PHP app uses database-backed accounts. Backups can contain uploaded audio files, so store and share them carefully.
+The public player keeps guest preferences in browser storage. Signed-in listener accounts store their profile, likes, playlists, listening history, and preferences on the server. This account data is not owner access control. Server catalog changes and uploads are protected by PHP session validation and CSRF tokens. Database backups can contain private account and music data, so store and share them carefully.
 
 Direct audio URLs depend on the hosting server allowing playback. Browser security restrictions may prevent a cross-origin audio stream from being analyzed by the visualizer or EQ.
 
-The Nepali artist links open YouTube Music or Spotify search results in a new tab. Streaming-service pages are not direct audio files, so they cannot be played by NMStudio’s in-app player. No Spotify or other licensed streaming playback API is configured; provide authorized audio files or direct, licensed audio URLs to use the in-app player.
+No Spotify or other licensed streaming playback API is configured; provide authorized audio files or direct, licensed audio URLs to use the in-app player.

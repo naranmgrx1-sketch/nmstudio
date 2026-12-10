@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/dashboard.css">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -19,10 +20,16 @@
       </a>
       <nav class="primary-nav" aria-label="Library">
         <button class="nav-link active" data-view="home"><span class="nav-icon">⌂</span> Home</button>
-        <button class="nav-link" data-view="library"><span class="nav-icon">▤</span> Your library</button>
-        <button class="nav-link" data-view="playlists"><span class="nav-icon">▧</span> Playlists</button>
-        <button class="nav-link hidden" data-view="admin" id="adminNav"><span class="nav-icon">◈</span> Database &amp; sync</button>
+        <button class="nav-link" data-view="search"><span class="nav-icon">⌕</span> Explore</button>
+        <button class="nav-link" data-view="library"><span class="nav-icon">▤</span> Library</button>
+        <button class="nav-link" data-view="playlists"><span class="nav-icon">▧</span> My Playlists</button>
+        <button class="nav-link" data-view="liked"><span class="nav-icon">♥</span> Favorites</button>
+        <button class="nav-link" data-view="history"><span class="nav-icon">↺</span> Recently played</button>
+        <a class="nav-link hidden" id="ownerNav" href="admin/dashboard.php"><span class="nav-icon">◈</span> Owner Settings</a>
       </nav>
+      <div class="sidebar-rule"></div>
+      <div class="section-label"><span>MUSIC CATEGORIES</span></div>
+      <div id="categoryNav" class="category-nav"></div>
       <div class="sidebar-rule"></div>
       <div class="section-label"><span>YOUR COLLECTION</span><button class="icon-button small" id="newPlaylistButton" aria-label="Create playlist" title="Create playlist">＋</button></div>
       <button class="collection-link" data-view="liked"><span class="liked-icon">♥</span><span>Liked songs<small id="likedCount">0 tracks</small></span></button>
@@ -31,7 +38,8 @@
         <div class="account-card">
           <div class="avatar" id="userAvatar">N</div>
           <div class="account-copy"><strong id="userName">Listener</strong><small id="userRole">LISTENING ROOM</small></div>
-          <button class="logout-button" id="signOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
+          <span class="account-actions"><button class="logout-button" id="publicSignIn" type="button">Listener sign in</button><button class="logout-button" id="ownerSignIn" type="button">Owner sign in</button></span>
+          <button class="logout-button hidden" id="signOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
         </div>
       </div>
     </aside>
@@ -41,45 +49,46 @@
         <div class="mobile-brand"><span class="brand-mark">n<span>m</span></span> NMStudio</div>
         <label class="search-box"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="Search tracks, artists, playlists…" aria-label="Search tracks, artists, playlists"><kbd>/</kbd></label>
         <button class="icon-button mobile-session-trigger" id="mobileSessionButton" aria-label="Open now playing and queue" aria-expanded="false">♫</button>
-        <button class="button button-quiet upload-trigger" id="uploadButton"><span>↑</span> Add audio</button>
-        <input id="audioFileInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" multiple hidden>
       </header>
       <nav class="mobile-nav" aria-label="Mobile navigation">
         <button class="active" data-view="home"><span>⌂</span> Home</button>
+        <button data-view="search"><span>⌕</span> Explore</button>
         <button data-view="library"><span>▤</span> Library</button>
         <button data-view="playlists"><span>▧</span> Playlists</button>
-        <button data-view="liked"><span>♥</span> Liked</button>
-        <button class="hidden" data-view="admin" id="mobileAdminNav"><span>◈</span> Sync</button>
-        <button class="mobile-logout" id="mobileSignOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
+        <button data-view="liked"><span>♥</span> Favorites</button>
+        <button data-view="history"><span>↺</span> Recent</button>
+        <a class="hidden" id="mobileOwnerNav" href="admin/dashboard.php"><span>◈</span> Owner</a>
+        <button class="mobile-logout" id="mobilePublicSignIn" type="button">Listener sign in</button>
+        <button class="mobile-logout" id="mobileOwnerSignIn" type="button">Owner sign in</button>
+        <button class="mobile-logout hidden" id="mobileSignOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
       </nav>
       <div class="stage-scroll" id="stageScroll">
         <section id="homeView" class="view">
-          <div class="hero">
-            <div class="hero-copy">
-              <span class="eyebrow"><span class="live-dot"></span> A SPACE TO LISTEN</span>
-              <h1>Find your<br><em>frequency.</em></h1>
-              <p>A little room for the music you love, the mixes you make, and everything in between.</p>
-              <button class="button button-primary" id="heroPlay">▶ <span>Play your mix</span></button>
+          <section class="album-feature" aria-labelledby="featuredTitle">
+            <div class="feature-copy">
+              <span class="eyebrow"><span class="live-dot"></span> ALBUM OF THE DAY · FROM YOUR CATALOG</span>
+              <h1 id="featuredTitle">Your next favorite<br><em>is waiting.</em></h1>
+              <p id="featuredArtist">Explore the music in your NM Studio library.</p>
+              <div class="feature-actions">
+                <button class="button button-primary" id="heroPlay" type="button" disabled>▶ <span>Play album</span></button>
+                <button class="button button-quiet" id="featuredAlbumLink" type="button" data-album-view="">View album</button>
+              </div>
             </div>
-            <div class="hero-art" aria-hidden="true">
-              <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-              <div class="hero-record"><span class="record-label">NM<br><small>STUDIO</small></span></div>
-              <span class="hero-star star-one">✳</span><span class="hero-star star-two">✦</span>
-            </div>
-            <div class="hero-caption"><span>VOL. 01</span><span>CURATED FOR YOUR MOMENT</span></div>
-          </div>
+            <button class="feature-art-button" id="featuredArtwork" type="button" data-album-view="" aria-label="Open featured album"></button>
+            <div class="feature-caption"><span>NM STUDIO · LISTEN YOUR WAY</span><span id="featuredAlbumMeta">YOUR CATALOG</span></div>
+          </section>
           <section class="content-section">
-            <div class="section-heading"><div><span class="eyebrow">MADE FOR THIS MOMENT</span><h2>In your rotation</h2></div><button class="text-button" data-view="library">All tracks <span>↗</span></button></div>
-            <div class="track-list" id="homeTracks"></div>
+            <div class="section-heading"><div><span class="eyebrow">RECENTLY ADDED TO THE CATALOG</span><h2>Albums of the week</h2></div><button class="text-button" data-view="search">Explore all <span>↗</span></button></div>
+            <div class="album-grid" id="weeklyAlbums"></div>
+          </section>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">A MIX FROM YOUR LIBRARY</span><h2>Daily mix</h2></div><span class="result-count" id="dailyMixCount"></span></div>
+            <div class="mix-table-head" aria-hidden="true"><span>TRACK</span><span>ALBUM</span><span>TIME</span><span></span></div>
+            <div class="track-list daily-mix-list" id="homeTracks"></div>
           </section>
           <section class="content-section">
             <div class="section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Your playlists</h2></div><button class="text-button" id="homeNewPlaylist">＋ New playlist</button></div>
             <div class="playlist-grid" id="homePlaylists"></div>
-          </section>
-          <section class="content-section nepali-section">
-            <div class="section-heading"><div><span class="eyebrow">A LITTLE CLOSER TO HOME</span><h2>Nepali voices</h2></div><span class="result-count">NEPAL · NEPALI MUSIC</span></div>
-            <p class="artist-intro">Find songs by Sujan Chapagain, Yabesh Thapa, Sabin Rai, and Purna Rai on your favorite streaming service. Search results open in a new tab; add audio files or direct audio URLs to play them in NMStudio.</p>
-            <div class="artist-grid" id="nepaliArtists"></div>
           </section>
           <section class="content-section" id="recentSection">
             <div class="section-heading"><div><span class="eyebrow">BACK AGAIN</span><h2>Recently played</h2></div><button class="text-button" data-view="history">View history <span>↗</span></button></div>
@@ -99,6 +108,10 @@
             <h1>Search</h1>
             <p id="searchSummary">Songs, albums, artists, and playlists in your listening room.</p>
           </div>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">FROM YOUR CATALOG</span><h2>Browse by mood</h2></div></div>
+            <div class="category-pills" id="exploreCategories"></div>
+          </section>
           <section class="content-section">
             <div class="section-heading"><div><span class="eyebrow">IN YOUR LIBRARY</span><h2>Songs</h2></div></div>
             <div class="track-list" id="searchTracks"></div>
@@ -210,9 +223,9 @@
           </div>
 
           <section class="db-metrics" aria-label="Local storage summary">
-            <article class="db-metric-card"><span class="db-metric-icon">♫</span><span><strong id="statTracks">0</strong><small>Total tracks</small></span><span class="db-metric-caption">LIBRARY</span></article>
+            <article class="db-metric-card"><span class="db-metric-icon">♫</span><span><strong id="adminStatTracks">0</strong><small>Total tracks</small></span><span class="db-metric-caption">LIBRARY</span></article>
             <article class="db-metric-card"><span class="db-metric-icon db-metric-violet">▧</span><span><strong id="statPlaylists">0</strong><small>Total playlists</small></span><span class="db-metric-caption">COLLECTION</span></article>
-            <article class="db-metric-card"><span class="db-metric-icon db-metric-blue">♥</span><span><strong id="statLiked">0</strong><small>Liked tracks</small></span><span class="db-metric-caption">FAVORITES</span></article>
+            <article class="db-metric-card"><span class="db-metric-icon db-metric-blue">♥</span><span><strong id="adminStatLiked">0</strong><small>Liked tracks</small></span><span class="db-metric-caption">FAVORITES</span></article>
             <article class="db-metric-card"><span class="db-metric-icon db-metric-green">⌂</span><span><strong id="statStorage">Local</strong><small>Storage mode</small></span><span class="db-metric-caption">PRIVATE</span></article>
           </section>
 
@@ -238,6 +251,20 @@
     </main>
 
     <aside class="now-panel panel" id="nowPanel" aria-label="Now playing and queue">
+      <section class="membership-card">
+        <span class="membership-kicker">NM STUDIO MEMBERSHIP</span>
+        <h2>A little more<br>room for music.</h2>
+        <p>Discover what membership could look like for your listening room.</p>
+        <button class="button membership-button" id="viewPlan" type="button">View plan <span>↗</span></button>
+      </section>
+      <section class="listening-stats" aria-label="Listening statistics">
+        <div class="stats-heading"><span class="eyebrow">YOUR LISTENING</span><span class="stats-live-dot" aria-hidden="true"></span></div>
+        <div class="stat-primary"><strong id="statListeningHours">0.0h</strong><span>Total listening time</span></div>
+        <div class="stat-pair">
+          <div><strong id="statLiked">0</strong><span>Liked songs</span></div>
+          <div><strong id="statTracks">0</strong><span>Total tracks</span></div>
+        </div>
+      </section>
       <div class="now-header"><div><span class="eyebrow">YOUR SESSION</span><h2>Now playing</h2></div><button class="icon-button small" id="queueToggle" aria-label="Toggle queue">☷</button></div>
       <div class="visualizer-wrap"><canvas id="visualizer" aria-label="Audio visualizer"></canvas><div class="visualizer-overlay"><span id="visualizerLabel">READY WHEN YOU ARE</span></div></div>
       <div class="now-art" id="nowArtwork"><span>NM</span><i>✳</i></div>
@@ -268,35 +295,45 @@
     </footer>
   </div>
 
-  <div id="authOverlay" class="overlay auth-overlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div id="authOverlay" class="overlay auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <section class="auth-card">
       <a class="brand auth-brand" href="#" aria-label="NMStudio"><span class="brand-mark">n<span>m</span></span><span>NM<span class="brand-light">Studio</span><small>YOUR LISTENING ROOM</small></span></a>
-      <span class="eyebrow">MAKE YOURSELF AT HOME</span><h1 id="authTitle">Your music.<br><em>Your space.</em></h1><p class="auth-intro">Sign in each time you open NMStudio. Your local library stays on this device.</p>
-      <div class="auth-tabs"><button class="active" data-auth-tab="signin">Sign in</button><button data-auth-tab="signup">Create account</button></div>
-      <form id="signInForm" class="auth-form">
-        <label>Email or username<input name="email" type="text" autocomplete="username" required placeholder="Email or username"></label>
+      <span class="eyebrow" id="authEyebrow">PUBLIC LISTENER ACCESS</span><h1 id="authTitle">NM Studio<br><em>Listener sign in</em></h1><p class="auth-intro" id="authIntro">Sign in to keep your likes, playlists, and listening history with your account.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Account access">
+        <button type="button" role="tab" aria-selected="true" data-auth-mode="listener">Listener</button>
+        <button type="button" role="tab" aria-selected="false" data-auth-mode="owner">Owner</button>
+      </div>
+      <form id="listenerSignInForm" class="auth-form" data-auth-panel="listener">
+        <label>Email or username<input name="email" type="text" autocomplete="username" required placeholder="Your email or username"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="Your password"></label>
+        <button class="button button-primary auth-submit" type="submit">Sign in to your listening room <span>→</span></button>
+      </form>
+      <form id="listenerRegisterForm" class="auth-form hidden" data-auth-panel="register">
+        <label>Display name<input name="name" type="text" autocomplete="nickname" required minlength="2" maxlength="100" placeholder="Your name"></label>
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="150" placeholder="you@example.com"></label>
+        <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="1024" placeholder="At least 8 characters"></label>
+        <button class="button button-primary auth-submit" type="submit">Create listener account <span>→</span></button>
+      </form>
+      <button class="text-button auth-register-link" id="listenerRegisterToggle" type="button">New listener? Create an account</button>
+      <form id="signInForm" class="auth-form hidden" data-auth-panel="owner">
+        <label>Owner email or username<input name="email" type="text" autocomplete="username" required placeholder="Owner account"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
-        <button class="button button-primary auth-submit" type="submit">Enter your listening room <span>→</span></button>
+        <button class="button button-primary auth-submit" type="submit">Continue to Owner Settings <span>→</span></button>
       </form>
-      <form id="signUpForm" class="auth-form hidden">
-        <label>Your name<input name="name" autocomplete="name" required maxlength="50" placeholder="How should we call you?"></label>
-        <label>Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
-        <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
-        <button class="button button-primary auth-submit" type="submit">Create local account <span>→</span></button>
-      </form>
-      <p class="auth-disclaimer">Local accounts only · Not a secure authentication service</p>
+      <p class="auth-disclaimer" id="authDisclaimer">Public listener accounts can manage their own profile, likes, history, and playlists. Owner access remains private.</p>
+      <button class="text-button" id="ownerSignInCancel" type="button">Return to listening</button>
     </section>
   </div>
   <div id="modalOverlay" class="overlay hidden" role="presentation">
     <section id="modalContent" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></section>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="js/storage.js"></script>
-  <script src="js/dbClient.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/store.js"></script>
-  <script src="js/audioEngine.js"></script>
-  <script src="js/databaseStudio.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/storage.js?v=20261211"></script>
+  <script src="js/dbClient.js?v=20261211"></script>
+  <script src="js/auth.js?v=20261211"></script>
+  <script src="js/store.js?v=20261211"></script>
+  <script src="js/audioEngine.js?v=20261211"></script>
+  <script src="js/databaseStudio.js?v=20261211"></script>
+  <script src="js/app.js?v=20261211"></script>
 </body>
 </html>

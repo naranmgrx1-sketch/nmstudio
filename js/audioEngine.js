@@ -173,13 +173,15 @@
       tickTime();
       return;
     }
-    if (!track.url) throw new Error('This track has no playable audio file or URL.');
+    if (!track.url || !String(track.url).trim()) {
+      throw new Error('This track has no playable audio file or URL.');
+    }
     let sourceUrl;
     try { sourceUrl = new URL(track.url, document.baseURI); }
     catch (error) { throw new Error('This track has an invalid audio URL.'); }
     if (!['http:', 'https:', 'blob:'].includes(sourceUrl.protocol)) throw new Error('Audio URLs must use HTTP or HTTPS.');
     if (changed || media.src !== sourceUrl.href) {
-      media.src = track.url;
+      media.src = sourceUrl.href;
       media.load();
     }
     if (Number.isFinite(startAt)) {

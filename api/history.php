@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_once __DIR__ . '/../includes/auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -31,8 +30,21 @@ if (!ctype_digit($trackId)) {
     exit;
 }
 
-$user = app_require_user();
+$userId = (string) ($_SESSION['user_id'] ?? '');
+if (!ctype_digit($userId)) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'error' => 'Sign in to record listening history.']);
+    exit;
+}
 $pdo = app_db();
+$userQuery = $pdo->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
+$userQuery->execute([(int) $userId]);
+$userId = $userQuery->fetchColumn();
+if ($userId === false) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'error' => 'Sign in to record listening history.']);
+    exit;
+}
 $track = $pdo->prepare('SELECT id FROM tracks WHERE id = ? LIMIT 1');
 $track->execute([(int) $trackId]);
 if (!$track->fetchColumn()) {
@@ -41,5 +53,5 @@ if (!$track->fetchColumn()) {
     exit;
 }
 $statement = $pdo->prepare('INSERT INTO listening_history (user_id, track_id) VALUES (?, ?)');
-$statement->execute([(int) $user['id'], (int) $trackId]);
+$statement->execute([(int) $userId, (int) $trackId]);
 echo json_encode(['success' => true]);

@@ -401,6 +401,60 @@ body {
 }
 
 /* Glass Modals & Auth Card */
+.account-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 16px 0 12px;
+}
+
+.auth-tabs button {
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #d8b4fe;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.auth-tabs button[aria-selected="true"] {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: var(--glass-border-bright);
+  color: #ffffff;
+}
+
+.auth-form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-form label {
+  display: grid;
+  gap: 6px;
+  color: #e9d5ff;
+  font-size: 11px;
+}
+
+.auth-form input {
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: rgba(15, 8, 28, 0.75);
+  color: #f5f0ff;
+}
+
+.auth-register-link {
+  margin: 10px 0 4px;
+}
+
 .auth-card,
 .modal-card {
   background: rgba(22, 12, 40, 0.78) !important;

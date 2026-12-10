@@ -33,12 +33,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $statement = $pdo->prepare(
-    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url FROM user_likes l JOIN tracks t ON t.id = l.track_id WHERE l.user_id = ? ORDER BY l.created_at DESC'
+    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url, t.audio_path, t.description, t.thumbnail_path, t.media_type FROM user_likes l JOIN tracks t ON t.id = l.track_id WHERE l.user_id = ? AND t.published = 1 ORDER BY l.created_at DESC'
 );
 $statement->execute([(int) $user['id']]);
 $liked = $statement->fetchAll();
 $historyStatement = $pdo->prepare(
-    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url, h.played_at FROM listening_history h JOIN tracks t ON t.id = h.track_id WHERE h.user_id = ? ORDER BY h.played_at DESC LIMIT 100'
+    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url, t.audio_path, t.description, t.thumbnail_path, t.media_type, h.played_at FROM listening_history h JOIN tracks t ON t.id = h.track_id WHERE h.user_id = ? AND t.published = 1 ORDER BY h.played_at DESC LIMIT 100'
 );
 $historyStatement->execute([(int) $user['id']]);
 $history = $historyStatement->fetchAll();

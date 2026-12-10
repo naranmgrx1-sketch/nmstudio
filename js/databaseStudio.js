@@ -226,8 +226,8 @@
 
   function requireAdmin() {
     const user = window.NMAuth && window.NMAuth.getCurrentUser();
-    if (!user || user.role !== 'admin') {
-      announce('Database and sync controls are available to accounts with the admin role.');
+    if (!user || user.role !== 'owner') {
+      announce('Owner settings require the private owner account.');
       return false;
     }
     return true;
@@ -343,9 +343,9 @@
     const tracks = NMStore.getTracks();
     const playlists = NMStore.getPlaylists();
     const likedIds = NMStore.getLikedIds();
-    $('#statTracks').textContent = String(tracks.length);
+    $('#adminStatTracks').textContent = String(tracks.length);
     $('#statPlaylists').textContent = String(playlists.length);
-    $('#statLiked').textContent = String(likedIds.length);
+    $('#adminStatLiked').textContent = String(likedIds.length);
     $('#catalogCount').textContent = tracks.length + (tracks.length === 1 ? ' TRACK' : ' TRACKS');
     const query = $('#catalogFilter').value.trim().toLowerCase();
     const sourceFilter = $('#catalogSourceFilter').value;

@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $playlistQuery = $pdo->prepare('SELECT id, name, track_ids, created_at FROM playlists WHERE user_id = ? ORDER BY created_at DESC, id DESC');
 $playlistQuery->execute([(int) $user['id']]);
 $playlists = $playlistQuery->fetchAll();
-$tracks = $pdo->query('SELECT id, title, artist, album, mood, source_type, audio_url FROM tracks ORDER BY title ASC LIMIT 250')->fetchAll();
+$tracks = $pdo->query('SELECT id, title, artist, album, mood, source_type, audio_url, audio_path, description, thumbnail_path, media_type FROM tracks WHERE published = 1 ORDER BY title ASC LIMIT 250')->fetchAll();
 
 app_page_start('Your playlists', 'playlists', 'Make a collection from the tracks available in the catalog.');
 ?>

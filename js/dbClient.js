@@ -39,18 +39,41 @@
   }
 
   function toTrack(track) {
-    const source = ['synth', 'local', 'url'].includes(track.source_type) ? track.source_type : 'database';
+    let source = ['synth', 'local', 'url', 'upload'].includes(track.source_type)
+      ? (track.source_type === 'upload' ? 'url' : track.source_type)
+      : (track.audio_url || track.audio_path ? 'url' : 'database');
+    if (source === 'url' && track.audio_url) {
+      try {
+        const host = new URL(track.audio_url).hostname.toLowerCase();
+        if (host === 'youtu.be' || host.endsWith('.youtube.com')) source = 'database';
+      } catch (error) {
+        source = 'database';
+      }
+    }
     const item = {
       id: String(track.id),
       remoteId: String(track.id),
       title: String(track.title || ''),
       artist: String(track.artist || 'Unknown artist'),
       album: String(track.album || 'Single'),
-      duration: 150,
+      duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Number(track.duration)) : 0,
       source: source,
-      mood: String(track.mood || '')
+      mood: String(track.mood || ''),
+      description: String(track.description || ''),
+      mediaType: String(track.media_type || 'audio'),
+      published: Number(track.published) === 1
     };
-    if (source === 'url' && track.audio_url) item.url = String(track.audio_url);
+    if (source === 'url') {
+      const audioPath = String(track.audio_path || '').trim();
+      if (audioPath) {
+        item.url = new URL(audioPath, window.location.href).href;
+      } else if (track.audio_url) {
+        item.url = String(track.audio_url);
+      }
+    }
+    if (track.thumbnail_path) {
+      item.thumbnailUrl = new URL(String(track.thumbnail_path), window.location.href).href;
+    }
     if (source === 'synth') item.synth = { base: 110, tempo: 94, scale: [0, 3, 7, 10, 12, 15], wave: 'triangle' };
     return item;
   }
@@ -72,10 +95,16 @@
   window.NMDBClient = {
     isAvailable: isAvailable,
     health: function () { return request('health', 'GET'); },
+    getSession: function () {
+      return request('session', 'GET').then(function (result) {
+        csrfToken = result.csrfToken || '';
+        return result.user;
+      });
+    },
     getTracks: async function () { return (await request('tracks', 'GET')).map(toTrack); },
     saveTrack: function (track) {
       const user = window.NMAuth && window.NMAuth.getCurrentUser();
-      if (!user || user.role !== 'admin') return Promise.resolve(null);
+      if (!user || user.role !== 'owner') return Promise.resolve(null);
       const source = track.source === 'synth' || track.source === 'local' || track.source === 'url' ? track.source : 'database';
       if (source === 'local') return Promise.resolve(null);
       return request('tracks', 'POST', {
@@ -85,12 +114,13 @@
         album: track.album || 'Single',
         mood: track.mood || '',
         source_type: source,
-        audio_url: source === 'url' ? (track.url || track.audio_url || '') : ''
+        audio_url: source === 'url' ? (track.url || track.audio_url || '') : '',
+        audio_path: source === 'url' ? (track.audioPath || track.audio_path || '') : ''
       });
     },
     deleteTrack: function (track) {
       const user = window.NMAuth && window.NMAuth.getCurrentUser();
-      if (!user || user.role !== 'admin') return Promise.resolve(null);
+      if (!user || user.role !== 'owner') return Promise.resolve(null);
       return request('tracks', 'POST', { id: track.remoteId || track.id, title: track.title, artist: track.artist, deleted: true });
     },
     getPlaylists: async function () { return (await request('playlists', 'GET')).map(toPlaylist); },
@@ -121,12 +151,8 @@
         return result.user;
       });
     },
-    signUp: function (data) {
-      return request('register', 'POST', {
-        name: data.name,
-        email: data.email,
-        password: data.password
-      }).then(function (result) {
+    register: function (name, email, password) {
+      return request('register', 'POST', { name: name, email: email, password: password }).then(function (result) {
         csrfToken = result.csrfToken || '';
         return result.user;
       });

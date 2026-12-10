@@ -2,18 +2,6 @@
   'use strict';
   const STATE_KEY = 'nmstudio_state_v1';
   const OWNER_MIGRATION_KEY = 'nmstudio_state_owner_migration_v1';
-  const seedTracks = [
-    { id: 'seed-horizon', title: 'Emerald Horizon', artist: 'NM Studio', album: 'Green Line Sessions', duration: 150, source: 'synth', synth: { base: 110, tempo: 94, scale: [0, 3, 7, 10, 12, 15], wave: 'triangle' } },
-    { id: 'seed-focus', title: 'Midnight Focus', artist: 'Koda Beats', album: 'Deep Work Vol. 1', duration: 180, source: 'synth', synth: { base: 130.81, tempo: 102, scale: [0, 2, 4, 7, 9, 12], wave: 'sine' } },
-    { id: 'seed-neon', title: 'Neon Sprint', artist: 'Hyperion', album: 'Pulse & Drive', duration: 156, source: 'synth', synth: { base: 98, tempo: 126, scale: [0, 3, 5, 7, 10, 12], wave: 'sawtooth' } },
-    { id: 'seed-rain', title: 'Rain on Glass', artist: 'Aether Drift', album: 'Ambient Sketches', duration: 192, source: 'synth', synth: { base: 146.83, tempo: 78, scale: [0, 4, 7, 11, 14], wave: 'sine' } },
-    { id: 'seed-solaris', title: 'Solaris Drift', artist: 'Luna V', album: 'Orbitals', duration: 168, source: 'synth', synth: { base: 164.81, tempo: 96, scale: [0, 2, 5, 7, 9, 12], wave: 'triangle' } },
-    { id: 'seed-runner', title: 'Synthwave Runner', artist: 'Vortex 84', album: 'Night City', duration: 164, source: 'synth', synth: { base: 82.41, tempo: 122, scale: [0, 3, 7, 8, 10, 12], wave: 'sawtooth' } }
-  ];
-  const seedPlaylists = [
-    { id: 'mix-focus', name: 'Chill & Focus', description: 'Quiet electronic grooves for a clearer head.', trackIds: ['seed-horizon', 'seed-focus', 'seed-rain'] },
-    { id: 'mix-energy', name: 'High Energy', description: 'Bright tempos to keep you moving.', trackIds: ['seed-neon', 'seed-solaris', 'seed-runner'] }
-  ];
   let state;
   let ownerId = 'guest';
 
@@ -37,6 +25,7 @@
       playlists: saved.playlists.filter(function (playlist) { return playlist && typeof playlist.id === 'string' && typeof playlist.name === 'string'; }),
       likes: Array.isArray(saved.likes) ? saved.likes : [],
       recent: Array.isArray(saved.recent) ? saved.recent : [],
+      listeningSeconds: Number.isFinite(saved.listeningSeconds) ? Math.max(0, saved.listeningSeconds) : 0,
       volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.72,
       shuffle: Boolean(saved.shuffle),
       repeat: ['off', 'all', 'one'].includes(saved.repeat) ? saved.repeat : 'off',
@@ -46,10 +35,11 @@
 
   function defaultState() {
     return {
-      tracks: seedTracks.map(function (track) { return Object.assign({}, track); }),
-      playlists: seedPlaylists.map(function (list) { return Object.assign({}, list, { trackIds: list.trackIds.slice() }); }),
-      likes: ['seed-horizon'],
+      tracks: [],
+      playlists: [],
+      likes: [],
       recent: [],
+      listeningSeconds: 0,
       volume: 0.72,
       shuffle: false,
       repeat: 'off',
@@ -73,23 +63,45 @@
     const merged = remoteItems.slice();
     localItems.forEach(function (localItem) {
       const index = merged.findIndex(function (remoteItem) { return sameItem(localItem, remoteItem); });
-      if (index < 0) merged.push(localItem);
-      else merged[index] = Object.assign({}, merged[index], localItem);
+      if (index < 0) {
+        const serverUpload = (localItem.source === 'url' &&
+          /^https?:\/\/[^/]+\/uploads\//i.test(String(localItem.url || ''))) ||
+          /^\/uploads\//i.test(String(localItem.url || ''));
+        if (!localItem.remoteId && !serverUpload) merged.push(localItem);
+      } else merged[index] = Object.assign({}, localItem, merged[index], {
+        id: String(merged[index].id),
+        remoteId: String(merged[index].remoteId || merged[index].id)
+      });
     });
     return merged;
+  }
+
+  function isServerUpload(track) {
+    if (!track || track.source !== 'url') return false;
+    const url = String(track.url || '');
+    return /^\/uploads\//i.test(url) || /^https?:\/\/[^/]+\/uploads\//i.test(url);
   }
 
   async function syncRemote() {
     if (!window.NMDBClient || !window.NMDBClient.isAvailable()) return false;
     try {
       const results = await Promise.all([window.NMDBClient.getTracks(), window.NMDBClient.getPlaylists()]);
-      state.tracks = mergeRemote(state.tracks, results[0], function (local, remote) {
+      const localTracks = state.tracks.filter(function (track) {
+        return !track.remoteId && !isServerUpload(track);
+      });
+      state.tracks = mergeRemote(localTracks, results[0], function (local, remote) {
         return local.id === remote.id ||
           (local.title.trim().toLowerCase() === remote.title.trim().toLowerCase() &&
             String(local.artist || '').trim().toLowerCase() === String(remote.artist || '').trim().toLowerCase());
       });
       state.playlists = mergeRemote(state.playlists, results[1], function (local, remote) {
         return local.id === remote.id || local.name.trim().toLowerCase() === remote.name.trim().toLowerCase();
+      });
+      const trackIds = new Set(state.tracks.map(function (track) { return track.id; }));
+      state.likes = state.likes.filter(function (id) { return trackIds.has(id); });
+      state.recent = state.recent.filter(function (id) { return trackIds.has(id); });
+      state.playlists.forEach(function (playlist) {
+        playlist.trackIds = playlist.trackIds.filter(function (id) { return trackIds.has(id); });
       });
       persist();
       window.dispatchEvent(new CustomEvent('nmdatachange'));
@@ -127,7 +139,13 @@
   }
 
   function addTrack(track) {
-    const item = Object.assign({ id: makeId('track'), album: 'Single', duration: 150, source: 'synth' }, track);
+    const defaults = {
+      id: makeId('track'),
+      album: 'Single',
+      duration: track && track.source && track.source !== 'synth' ? 0 : 150,
+      source: 'synth'
+    };
+    const item = Object.assign(defaults, track);
     state.tracks.unshift(item);
     persist();
     saveRemote('saveTrack', item);
@@ -184,6 +202,14 @@
   function recordPlayed(id) {
     state.recent = [id].concat(state.recent.filter(function (item) { return item !== id; })).slice(0, 12);
     persist();
+  }
+
+  function addListeningTime(seconds) {
+    const elapsed = Math.floor(Number(seconds));
+    if (!Number.isFinite(elapsed) || elapsed < 1) return state.listeningSeconds;
+    state.listeningSeconds += elapsed;
+    persist();
+    return state.listeningSeconds;
   }
 
   function setTrackDuration(id, duration) {
@@ -266,6 +292,7 @@
       }),
       likes: Array.isArray(backup.state.likes) ? backup.state.likes.filter(function (id) { return tracks.some(function (track) { return track.id === id; }); }) : [],
       recent: Array.isArray(backup.state.recent) ? backup.state.recent.filter(function (id) { return tracks.some(function (track) { return track.id === id; }); }) : [],
+      listeningSeconds: Number.isFinite(backup.state.listeningSeconds) ? Math.max(0, backup.state.listeningSeconds) : 0,
       volume: Number.isFinite(backup.state.volume) ? Math.min(1, Math.max(0, backup.state.volume)) : 0.72,
       shuffle: Boolean(backup.state.shuffle),
       repeat: ['off', 'all', 'one'].includes(backup.state.repeat) ? backup.state.repeat : 'off',
@@ -291,6 +318,7 @@
     toggleLike: toggleLike,
     removeTrack: removeTrack,
     recordPlayed: recordPlayed,
+    addListeningTime: addListeningTime,
     setTrackDuration: setTrackDuration,
     setPreference: setPreference,
     exportBackup: exportBackup,
@@ -302,6 +330,7 @@
     getPlaylist: function (id) { return state.playlists.find(function (playlist) { return playlist.id === id; }) || null; },
     getLikedIds: function () { return state.likes.slice(); },
     getRecentIds: function () { return state.recent.slice(); },
+    getListeningSeconds: function () { return state.listeningSeconds; },
     isLiked: function (id) { return state.likes.includes(id); },
     getVolume: function () { return state.volume; },
     getShuffle: function () { return state.shuffle; },

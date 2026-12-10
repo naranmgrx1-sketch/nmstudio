@@ -12,9 +12,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
     if ($action === 'profile') {
         $name = trim((string) ($_POST['name'] ?? ''));
-        if ($name === '' || strlen($name) > 200) {
+        if ($name === '' || strlen($name) > 100) {
             http_response_code(422);
-            exit('Your display name must be between 1 and 200 characters.');
+            exit('Your display name must be between 1 and 100 bytes.');
         }
         $statement = $pdo->prepare('UPDATE users SET name = ? WHERE id = ?');
         $statement->execute([$name, (int) $user['id']]);
@@ -48,7 +48,7 @@ if (isset($_GET['saved'])): ?><p class="page-notice">Your changes have been save
   <form class="page-form-card" method="post" action="<?= app_h(app_url('customer/profile.php')) ?>">
     <?= app_csrf_field() ?><input type="hidden" name="action" value="profile">
     <h2>Account profile</h2>
-    <label for="profile-name">Display name<input id="profile-name" name="name" value="<?= app_h($user['name']) ?>" required maxlength="200"></label>
+    <label for="profile-name">Display name<input id="profile-name" name="name" value="<?= app_h($user['name']) ?>" required maxlength="100"></label>
     <label for="profile-email">Email<input id="profile-email" type="email" value="<?= app_h($user['email']) ?>" readonly></label>
     <button class="button button-primary" type="submit">Save profile</button>
   </form>

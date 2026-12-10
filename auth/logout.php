@@ -11,4 +11,4 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 app_verify_csrf();
 app_logout_user();
-app_redirect('auth/login.php');
+app_redirect('index.php');

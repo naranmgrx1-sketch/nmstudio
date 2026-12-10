@@ -5,6 +5,7 @@
     playlistId: null,
     album: null,
     artistName: null,
+    category: '',
     query: '',
     libraryFilter: 'all',
     activeTrackId: null,
@@ -13,11 +14,12 @@
     playing: false,
     currentTime: 0,
     duration: 0,
-    adminFile: null,
-    toastTimer: null
+    toastTimer: null,
+    lastAudioTime: null,
+    pendingListeningSeconds: 0
   };
   const objectUrls = new Map();
-  const nepaliArtists = ['Sujan Chapagain', 'Yabesh Thapa', 'Sabin Rai', 'Purna Rai'];
+  const coverTones = ['plum', 'rose', 'blue', 'amber', 'green'];
   const $ = function (selector, root) { return (root || document).querySelector(selector); };
   const $$ = function (selector, root) { return Array.from((root || document).querySelectorAll(selector)); };
 
@@ -30,6 +32,44 @@
   function formatTime(seconds) {
     const time = Math.max(0, Math.floor(Number(seconds) || 0));
     return Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0');
+  }
+
+  function formatDuration(seconds) {
+    return Number(seconds) > 0 ? formatTime(seconds) : '—';
+  }
+
+  function artworkMarkup(label, thumbnailUrl) {
+    const text = String(label || 'NM');
+    let hash = 0;
+    for (let index = 0; index < text.length; index += 1) hash = (hash * 31 + text.charCodeAt(index)) | 0;
+    const tone = coverTones[(hash >>> 0) % coverTones.length];
+    const image = thumbnailUrl ? '<img src="' + escapeHtml(thumbnailUrl) + '" alt="" loading="lazy">' : '';
+    return '<span class="cover-art cover-' + tone + '" aria-hidden="true">' + image +
+      '<span>' + escapeHtml(text.trim().charAt(0).toUpperCase() || 'N') + '</span><i></i></span>';
+  }
+
+  function albumGroups(sourceTracks) {
+    const groups = new Map();
+    sourceTracks.forEach(function (track) {
+      const artist = String(track.artist || 'Unknown artist');
+      const name = String(track.album || 'Single');
+      const key = artist.toLowerCase() + '\u0000' + name.toLowerCase();
+      let group = groups.get(key);
+      if (!group) {
+        group = { name: name, artist: artist, trackIds: [] };
+        groups.set(key, group);
+      }
+      group.trackIds.push(track.id);
+    });
+    return Array.from(groups.values());
+  }
+
+  function isPlayableTrack(track) {
+    if (!track) return false;
+    if (track.source === 'synth') return true;
+    if (track.source === 'url') return Boolean(track.url);
+    if (track.source === 'local') return Boolean(track.audioId);
+    return false;
   }
 
   function announce(message) {
@@ -54,9 +94,10 @@
   }
 
   function trackMatches(track) {
+    if (state.category && String(track.mood || '').toLowerCase() !== state.category.toLowerCase()) return false;
     if (!state.query) return true;
     const query = state.query.toLowerCase();
-    return [track.title, track.artist, track.album].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+    return [track.title, track.artist, track.album, track.mood].some(function (value) { return String(value || '').toLowerCase().includes(query); });
   }
 
   function visibleTracks() {
@@ -76,7 +117,7 @@
   }
 
   function emptyMessage(title, detail) {
-    return '<div class="empty-state"><strong>' + escapeHtml(title) + '</strong><span>' + escapeHtml(detail) + '</span></div>';
+    return     '<div class="empty-state"><strong>' + escapeHtml(title) + '</strong><span>' + escapeHtml(detail) + '</span></div>';
   }
 
   function renderTrackList(element, list, options) {
@@ -90,15 +131,18 @@
       const active = state.activeTrackId === track.id;
       const liked = NMStore.isLiked(track.id);
       const album = track.album || (track.source === 'synth' ? 'Studio original' : 'Single');
+      const playable = isPlayableTrack(track);
+      const playLabel = track.mediaType === 'video' ? '▶ Audio' : (active && state.playing ? 'Ⅱ' : '▶');
       return '<div class="track-row' + (active ? ' current' : '') + '">' +
         '<span class="track-index">' + (active && state.playing ? '♫' : String(index + 1).padStart(2, '0')) + '</span>' +
-        '<button class="track-play" data-play="' + escapeHtml(track.id) + '" aria-label="Play ' + escapeHtml(track.title) + '" title="Play track">' + (active && state.playing ? 'Ⅱ' : '▶') + '</button>' +
+        '<button class="track-play' + (track.mediaType === 'video' ? ' video-audio' : '') + '" data-play="' + escapeHtml(track.id) + '" aria-label="' + (playable ? 'Play audio for ' : 'Audio unavailable for ') + escapeHtml(track.title) + '" title="' + (playable ? 'Play extracted audio' : 'Audio source unavailable') + '"' + (playable ? '' : ' disabled') + '>' + playLabel + '</button>' +
+        '<span class="track-art">' + artworkMarkup(album + ' ' + track.artist, track.thumbnailUrl) + '</span>' +
         '<button class="track-info" data-play="' + escapeHtml(track.id) + '" style="border:0;background:transparent;text-align:left;cursor:pointer;padding:0">' +
           '<strong>' + escapeHtml(track.title) + '</strong><span>' + escapeHtml(track.artist || 'Unknown artist') + '</span></button>' +
         '<span class="track-album">' + escapeHtml(album) + '</span>' +
-        '<span class="track-duration">' + formatTime(track.duration) + '</span>' +
+        '<span class="track-duration">' + formatDuration(track.duration) + '</span>' +
         '<span class="track-actions"><button class="row-action' + (liked ? ' liked' : '') + '" data-like="' + escapeHtml(track.id) + '" aria-label="' + (liked ? 'Unlike ' : 'Like ') + escapeHtml(track.title) + '">' + (liked ? '♥' : '♡') + '</button>' +
-        '<button class="row-action" data-add-playlist="' + escapeHtml(track.id) + '" aria-label="Add ' + escapeHtml(track.title) + ' to a playlist" title="Add to playlist">＋</button>' +
+        '<button class="row-action" data-add-playlist="' + escapeHtml(track.id) + '" aria-label="More options for ' + escapeHtml(track.title) + '" title="More options">•••</button>' +
         (opts.removable ? '<button class="row-action" data-remove-playlist="' + escapeHtml(track.id) + '" aria-label="Remove from playlist" title="Remove from playlist">×</button>' : '') +
         '</span></div>';
     }).join('');
@@ -116,25 +160,76 @@
     element.innerHTML = list.length ? list.map(playlistCard).join('') : emptyMessage(state.query ? 'No playlists match' : 'Nothing in the collection', state.query ? 'Try another playlist name or description.' : 'Create a playlist for the sounds you want to keep close.');
   }
 
-  function renderNepaliArtists() {
-    const query = state.query.toLowerCase();
-    const artists = nepaliArtists.filter(function (artist) { return !query || artist.toLowerCase().includes(query); });
-    $('#nepaliArtists').innerHTML = artists.length ? artists.map(function (artist) {
-      const search = encodeURIComponent(artist + ' Nepali songs');
-      return '<article class="artist-card"><span class="artist-monogram" aria-hidden="true">♫</span>' +
-        '<span class="artist-copy"><strong>' + escapeHtml(artist) + '</strong><small>Explore songs and releases</small></span>' +
-        '<span class="artist-links"><a href="https://music.youtube.com/search?q=' + search + '" target="_blank" rel="noopener noreferrer" aria-label="Search ' + escapeHtml(artist) + ' on YouTube Music">YouTube</a>' +
-        '<a href="https://open.spotify.com/search/' + search + '" target="_blank" rel="noopener noreferrer" aria-label="Search ' + escapeHtml(artist) + ' on Spotify">Spotify</a></span></article>';
-    }).join('') : emptyMessage('No artist matches that search', 'Try Sujan Chapagain, Yabesh Thapa, Sabin Rai, or Purna Rai.');
+  function albumCard(album) {
+    const serialized = escapeHtml(JSON.stringify({ name: album.name, artist: album.artist }));
+    return '<button class="album-card" data-album-view="' + serialized + '">' +
+      '<span class="album-card-art">' + artworkMarkup(album.name + ' ' + album.artist) + '<span class="album-card-count">' + album.trackIds.length + (album.trackIds.length === 1 ? ' TRACK' : ' TRACKS') + '</span></span>' +
+      '<span class="album-card-copy"><strong>' + escapeHtml(album.name) + '</strong><small>' + escapeHtml(album.artist) + '</small></span></button>';
+  }
+
+  function renderWeeklyAlbums() {
+    const groups = albumGroups(tracks()).slice(0, 4);
+    $('#weeklyAlbums').innerHTML = groups.length ? groups.map(albumCard).join('') :
+      emptyMessage('Albums will appear here', 'Published catalog tracks are grouped by their album and artist.');
+  }
+
+  function renderFeaturedAlbum() {
+    const album = albumGroups(tracks())[0];
+    const title = $('#featuredTitle');
+    const artist = $('#featuredArtist');
+    const artwork = $('#featuredArtwork');
+    const details = $('#featuredAlbumLink');
+    const play = $('#heroPlay');
+    if (!album) {
+      title.innerHTML = 'Your next favorite<br><em>is waiting.</em>';
+      artist.textContent = 'Explore the music in your NM Studio library.';
+      $('#featuredAlbumMeta').textContent = 'YOUR CATALOG';
+      artwork.innerHTML = artworkMarkup('NM Studio');
+      artwork.dataset.albumView = '';
+      details.dataset.albumView = '';
+      play.disabled = true;
+      return;
+    }
+    title.textContent = album.name;
+    artist.textContent = album.artist;
+    $('#featuredAlbumMeta').textContent = album.trackIds.length + (album.trackIds.length === 1 ? ' TRACK' : ' TRACKS');
+    artwork.innerHTML = artworkMarkup(album.name + ' ' + album.artist);
+    const serialized = JSON.stringify({ name: album.name, artist: album.artist });
+    artwork.dataset.albumView = serialized;
+    details.dataset.albumView = serialized;
+    play.disabled = !album.trackIds.some(function (id) {
+      const track = getTrack(id);
+      return isPlayableTrack(track);
+    });
+  }
+
+  function renderCategories() {
+    const moods = Array.from(new Set(tracks().map(function (track) {
+      return String(track.mood || '').trim();
+    }).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b); });
+    $('#categoryNav').innerHTML = moods.map(function (mood) {
+      return '<button class="nav-link category-link' + (state.category === mood ? ' active' : '') + '" data-category-mood="' + escapeHtml(mood) + '"><span class="nav-icon">◌</span>' + escapeHtml(mood) + '</button>';
+    }).join('') || '<span class="category-empty">Moods appear as tracks are added.</span>';
+    $('#exploreCategories').innerHTML = moods.length ? moods.map(function (mood) {
+      return '<button class="filter-pill' + (state.category === mood ? ' active' : '') + '" data-category-mood="' + escapeHtml(mood) + '">' + escapeHtml(mood) + '</button>';
+    }).join('') : '<span class="category-empty">No mood categories in the catalog yet.</span>';
+  }
+
+  function renderStats() {
+    $('#statTracks').textContent = String(tracks().length);
+    $('#statLiked').textContent = String(NMStore.getLikedIds().length);
+    const seconds = NMStore.getListeningSeconds();
+    $('#statListeningHours').textContent = (seconds / 3600).toFixed(1) + 'h';
   }
 
   function setView(view, playlistId) {
     const user = currentUser();
-    if (view === 'admin' && (!user || user.role !== 'admin')) {
-      announce('Studio controls are only available to accounts with the admin role.');
+    if (view === 'admin' && (!user || user.role !== 'owner')) {
+      announce('Owner settings require the private owner account.');
       view = 'home';
     }
     state.view = view;
+    if (view !== 'search') state.category = '';
     state.playlistId = view === 'playlist' ? playlistId : null;
     state.album = view === 'album' ? playlistId : null;
     state.artistName = view === 'artist' ? playlistId : null;
@@ -142,8 +237,10 @@
     $$('.view').forEach(function (element) { element.classList.add('hidden'); });
     const target = view === 'playlist' ? $('#playlistView') : $('#' + view + 'View');
     if (target) target.classList.remove('hidden');
-    $$('.primary-nav [data-view], .mobile-nav [data-view], #adminNav').forEach(function (button) {
-      button.classList.toggle('active', button.dataset.view === view || (view === 'playlist' && button.dataset.view === 'playlists'));
+    $$('.primary-nav [data-view], .mobile-nav [data-view]').forEach(function (button) {
+      button.classList.toggle('active', button.dataset.view === view ||
+        (view === 'playlist' && button.dataset.view === 'playlists') ||
+        (view === 'search' && button.dataset.view === 'search'));
     });
     render();
     $('#stageScroll').scrollTop = 0;
@@ -151,17 +248,26 @@
 
   function renderSidebar() {
     const user = currentUser();
-    if (!user) return;
-    $('#userName').textContent = user.name;
-    $('#userRole').textContent = user.role.toUpperCase() + (/^\d+$/.test(String(user.id)) ? ' · SERVER' : ' · LOCAL');
-    $('#userAvatar').textContent = user.name.trim().charAt(0).toUpperCase() || 'N';
-    $('#adminNav').classList.toggle('hidden', user.role !== 'admin');
-    $('#mobileAdminNav').classList.toggle('hidden', user.role !== 'admin');
+    const signedIn = Boolean(user);
+    const owner = Boolean(user && user.role === 'owner');
+    const name = signedIn ? user.name : 'Listener';
+    $('#userName').textContent = name;
+    $('#userRole').textContent = owner ? 'OWNER SETTINGS' : (signedIn ? 'LISTENER ACCOUNT' : 'GUEST LISTENER');
+    $('#userAvatar').textContent = name.trim().charAt(0).toUpperCase() || 'N';
+    $('#ownerNav').classList.toggle('hidden', !owner);
+    $('#mobileOwnerNav').classList.toggle('hidden', !owner);
+    $('#publicSignIn').classList.toggle('hidden', signedIn);
+    $('#ownerSignIn').classList.toggle('hidden', signedIn);
+    $('#mobilePublicSignIn').classList.toggle('hidden', signedIn);
+    $('#mobileOwnerSignIn').classList.toggle('hidden', signedIn);
+    $('#signOut').classList.toggle('hidden', !signedIn);
+    $('#mobileSignOut').classList.toggle('hidden', !signedIn);
     const likedCount = NMStore.getLikedIds().length;
     $('#likedCount').textContent = likedCount + (likedCount === 1 ? ' track' : ' tracks');
     $('#playlistNav').innerHTML = playlists().map(function (playlist) {
       return '<button class="nav-link' + (state.view === 'playlist' && state.playlistId === playlist.id ? ' active' : '') + '" data-playlist-view="' + escapeHtml(playlist.id) + '"><span class="nav-icon">▧</span><span>' + escapeHtml(playlist.name) + '</span></button>';
     }).join('');
+    renderCategories();
   }
 
   function renderPlaylistDetail() {
@@ -179,39 +285,14 @@
   function renderSearch() {
     const query = state.query.toLowerCase();
     const matches = tracks().filter(trackMatches);
-    const albums = new Map();
-    const artists = new Set(nepaliArtists);
-    tracks().forEach(function (track) {
-      const artist = String(track.artist || 'Unknown artist');
-      const album = String(track.album || 'Single');
-      const key = artist.toLowerCase() + '\u0000' + album.toLowerCase();
-      const item = albums.get(key) || { name: album, artist: artist, trackIds: [] };
-      item.trackIds.push(track.id);
-      albums.set(key, item);
-      artists.add(artist);
-    });
-    const matchingAlbums = Array.from(albums.values()).filter(function (album) {
-      return album.name.toLowerCase().includes(query) || album.artist.toLowerCase().includes(query) ||
-        matches.some(function (track) {
-          return String(track.album || 'Single').toLowerCase() === album.name.toLowerCase() &&
-            String(track.artist || 'Unknown artist').toLowerCase() === album.artist.toLowerCase();
-        });
-    });
-    const matchingArtists = Array.from(artists).filter(function (artist) {
-      return artist.toLowerCase().includes(query) || matches.some(function (track) {
-        return String(track.artist || 'Unknown artist').toLowerCase() === artist.toLowerCase();
-      });
-    });
+    const matchingAlbums = albumGroups(matches);
+    const matchingArtists = Array.from(new Set(matches.map(function (track) { return String(track.artist || 'Unknown artist'); })));
     const matchingPlaylists = visiblePlaylists();
     $('#searchSummary').textContent = matches.length + ' songs · ' + matchingAlbums.length + ' albums · ' +
-      matchingArtists.length + ' artists · ' + matchingPlaylists.length + ' playlists';
+      matchingArtists.length + ' artists · ' + matchingPlaylists.length + ' playlists' +
+      (state.category ? ' · ' + state.category : '');
     renderTrackList($('#searchTracks'), matches, { emptyTitle: 'No matching songs', emptyDetail: 'Try a track title, artist, or album.' });
-    $('#searchAlbums').innerHTML = matchingAlbums.length ? matchingAlbums.map(function (album) {
-      return '<button class="playlist-card album-card" data-album-view="' + escapeHtml(JSON.stringify({ name: album.name, artist: album.artist })) + '">' +
-        '<span class="playlist-cover"><span>♫</span></span><span class="playlist-info"><strong>' + escapeHtml(album.name) +
-        '</strong><small>' + escapeHtml(album.artist) + ' · ' + album.trackIds.length + (album.trackIds.length === 1 ? ' track' : ' tracks') +
-        '</small></span></button>';
-    }).join('') : emptyMessage('No matching albums', 'Search by an album title or artist.');
+    $('#searchAlbums').innerHTML = matchingAlbums.length ? matchingAlbums.map(albumCard).join('') : emptyMessage('No matching albums', 'Search by an album title or artist.');
     $('#searchArtists').innerHTML = matchingArtists.length ? matchingArtists.map(function (artist) {
       return '<button class="artist-card" data-artist-view="' + escapeHtml(artist) + '"><span class="artist-monogram" aria-hidden="true">♫</span>' +
         '<span class="artist-copy"><strong>' + escapeHtml(artist) + '</strong><small>View artist tracks</small></span></button>';
@@ -229,7 +310,7 @@
       return String(track.album || 'Single').toLowerCase() === album.name.toLowerCase() &&
         String(track.artist || 'Unknown artist').toLowerCase() === album.artist.toLowerCase();
     });
-    $('#albumDetail').innerHTML = '<header class="playlist-hero"><div class="playlist-hero-art">♫</div><div class="playlist-hero-copy">' +
+    $('#albumDetail').innerHTML = '<header class="playlist-hero"><div class="playlist-hero-art">' + artworkMarkup(album.name + ' ' + album.artist) + '</div><div class="playlist-hero-copy">' +
       '<span class="eyebrow">ALBUM</span><h1>' + escapeHtml(album.name) + '</h1><p>' + escapeHtml(album.artist) +
       '</p><span class="result-count">' + list.length + (list.length === 1 ? ' TRACK' : ' TRACKS') + '</span></div></header>' +
       '<div class="track-list" id="albumTracks"></div>';
@@ -256,7 +337,7 @@
     const upcoming = upcomingIds.slice(0, 5).map(getTrack).filter(Boolean);
     $('#queueCount').textContent = upcoming.length + (upcoming.length === 1 ? ' track' : ' tracks');
     $('#queueList').innerHTML = upcoming.length ? upcoming.map(function (track, index) {
-      return '<button class="queue-row" data-queue-play="' + escapeHtml(track.id) + '"><span class="queue-art">' + String(index + 1).padStart(2, '0') + '</span><span class="queue-copy"><strong>' + escapeHtml(track.title) + '</strong><small>' + escapeHtml(track.artist) + '</small></span><span class="track-duration">' + formatTime(track.duration) + '</span></button>';
+      return '<button class="queue-row" data-queue-play="' + escapeHtml(track.id) + '"><span class="queue-art">' + String(index + 1).padStart(2, '0') + '</span><span class="queue-copy"><strong>' + escapeHtml(track.title) + '</strong><small>' + escapeHtml(track.artist) + '</small></span><span class="track-duration">' + formatDuration(track.duration) + '</span></button>';
     }).join('') : '<div class="queue-empty">Your next listen will show up here.</div>';
   }
 
@@ -265,7 +346,7 @@
     const title = track ? track.title : 'Choose a track';
     const artist = track ? track.artist : 'Your next favorite is waiting.';
     const album = track ? track.album || 'Single' : 'NMStudio originals';
-    const source = track ? (track.source === 'synth' ? 'STUDIO' : track.source === 'url' ? 'STREAM' : 'YOUR AUDIO') : 'STUDIO';
+    const source = track ? (track.mediaType === 'video' ? 'VIDEO AUDIO' : track.source === 'synth' ? 'STUDIO' : track.source === 'url' ? 'STREAM' : track.source === 'local' ? 'YOUR AUDIO' : 'UNAVAILABLE') : 'STUDIO';
     $('#nowTitle').textContent = title;
     $('#nowArtist').textContent = artist;
     $('#nowAlbum').textContent = album;
@@ -278,8 +359,8 @@
     $('#transportLike').textContent = track && NMStore.isLiked(track.id) ? '♥' : '♡';
     const playing = track && state.playing;
     $('#visualizerLabel').textContent = playing ? 'NOW IN YOUR ROOM' : track ? 'PAUSED' : 'READY WHEN YOU ARE';
-    $('#miniArtwork').textContent = track ? track.title.slice(0, 1).toUpperCase() : 'NM';
-    $('#nowArtwork').innerHTML = '<span>NM</span><i>' + (track ? '✳' : '✦') + '</i>';
+    $('#miniArtwork').innerHTML = artworkMarkup(track ? (track.album || track.title) + ' ' + track.artist : 'NM Studio', track && track.thumbnailUrl);
+    $('#nowArtwork').innerHTML = track ? artworkMarkup((track.album || track.title) + ' ' + track.artist, track.thumbnailUrl) : artworkMarkup('NM Studio');
     $('#nowArtwork').style.filter = track && track.source === 'url' ? 'hue-rotate(35deg)' : '';
     $('#playButton').textContent = state.playing ? 'Ⅱ' : '▶';
     $('#playButton').setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
@@ -289,22 +370,25 @@
     $('#repeatOne').classList.toggle('hidden', NMStore.getRepeat() !== 'one');
     $('#seekSlider').value = state.duration ? String(Math.round(state.currentTime / state.duration * 1000)) : '0';
     $('#elapsedTime').textContent = formatTime(state.currentTime);
-    $('#durationTime').textContent = formatTime(state.duration || (track && track.duration));
+    $('#durationTime').textContent = formatDuration(state.duration || (track && track.duration));
     renderQueue();
   }
 
   function renderAdmin() {
     const user = currentUser();
-    if (!user || user.role !== 'admin') return;
+    if (!user || user.role !== 'owner') return;
     window.dispatchEvent(new CustomEvent('nmadminrender'));
   }
 
   function render() {
     renderSidebar();
+    renderStats();
     if (state.view === 'home') {
-      renderTrackList($('#homeTracks'), visibleTracks().slice(0, 6), { emptyTitle: 'A new listening room', emptyDetail: 'Add a track from your device or try a studio original.' });
+      renderFeaturedAlbum();
+      renderWeeklyAlbums();
+      renderTrackList($('#homeTracks'), visibleTracks().slice(0, 6), { emptyTitle: 'Your listening room is ready', emptyDetail: 'Published music from NM Studio will appear here.' });
+      $('#dailyMixCount').textContent = tracks().length + (tracks().length === 1 ? ' TRACK' : ' TRACKS');
       renderPlaylistCards($('#homePlaylists'), visiblePlaylists().slice(0, 3));
-      renderNepaliArtists();
       const recent = NMStore.getRecentIds().map(getTrack).filter(function (track) { return track && trackMatches(track); });
       $('#recentSection').classList.toggle('hidden', !recent.length);
       renderTrackList($('#recentTracks'), recent.slice(0, 5), { emptyTitle: '', emptyDetail: '' });
@@ -313,7 +397,7 @@
       const listElement = state.view === 'library' ? '#libraryTracks' : state.view === 'liked' ? '#likedTracks' : '#historyTracks';
       renderTrackList($(listElement), list, {
         emptyTitle: state.view === 'liked' ? 'Make it a favorite' : state.view === 'history' ? 'Nothing played yet' : 'Your library is ready',
-        emptyDetail: state.view === 'liked' ? 'Tap the heart on a track to keep it here.' : state.view === 'history' ? 'Tracks you play will appear here.' : 'Add audio from your device, or explore studio originals.'
+        emptyDetail: state.view === 'liked' ? 'Tap the heart on a published track to keep it here.' : state.view === 'history' ? 'Tracks you play will appear here.' : 'Published music from NM Studio will appear here.'
       });
       if (state.view === 'library') $('#libraryCount').textContent = list.length + ' TRACKS';
     } else if (state.view === 'search') {
@@ -346,6 +430,19 @@
   }
 
   function updateTime(time, duration) {
+    if (state.playing && state.lastAudioTime !== null) {
+      const elapsed = time - state.lastAudioTime;
+      if (elapsed > 0 && elapsed <= 2) {
+        state.pendingListeningSeconds += elapsed;
+        if (state.pendingListeningSeconds >= 5) {
+          const wholeSeconds = Math.floor(state.pendingListeningSeconds);
+          NMStore.addListeningTime(wholeSeconds);
+          state.pendingListeningSeconds -= wholeSeconds;
+          renderStats();
+        }
+      }
+    }
+    state.lastAudioTime = state.playing ? time : null;
     state.currentTime = time;
     state.duration = duration || (getTrack(state.activeTrackId) || {}).duration || 0;
     const active = getTrack(state.activeTrackId);
@@ -355,7 +452,7 @@
     }
     $('#seekSlider').value = state.duration ? String(Math.round(state.currentTime / state.duration * 1000)) : '0';
     $('#elapsedTime').textContent = formatTime(state.currentTime);
-    $('#durationTime').textContent = formatTime(state.duration);
+    $('#durationTime').textContent = formatDuration(state.duration);
   }
 
   async function startTrack(id, queueIds, index) {
@@ -476,85 +573,61 @@
     $('#modalContent').innerHTML = '';
   }
 
-  function showAuth() {
+  function setAuthMode(mode) {
+    const isOwner = mode === 'owner';
+    const isRegister = mode === 'register';
+    $$('.auth-tabs [data-auth-mode]').forEach(function (button) {
+      button.setAttribute('aria-selected', String(button.dataset.authMode === (isOwner ? 'owner' : 'listener')));
+    });
+    $('#signInForm').classList.toggle('hidden', !isOwner);
+    $('#listenerSignInForm').classList.toggle('hidden', isOwner || isRegister);
+    $('#listenerRegisterForm').classList.toggle('hidden', !isRegister);
+    $('#listenerRegisterToggle').classList.toggle('hidden', isOwner);
+    $('#listenerRegisterToggle').textContent = isRegister ? 'Already a listener? Sign in' : 'New listener? Create an account';
+    $('#authEyebrow').textContent = isOwner ? 'PRIVATE OWNER ACCESS' : 'PUBLIC LISTENER ACCESS';
+    $('#authTitle').innerHTML = isOwner ? 'NM Studio<br><em>Owner Settings</em>' : (isRegister ? 'NM Studio<br><em>Create account</em>' : 'NM Studio<br><em>Listener sign in</em>');
+    $('#authIntro').textContent = isOwner ?
+      'Owner settings are restricted to the single configured administrator account.' :
+      (isRegister ? 'Create your own listener profile to save favorites, playlists, and listening history.' : 'Sign in to keep your likes, playlists, and listening history with your account.');
+    $('#authDisclaimer').textContent = isOwner ?
+      'One preconfigured owner account only. Public listener accounts cannot access catalog management.' :
+      'Public listener accounts can manage their own profile, likes, history, and playlists.';
+  }
+
+  function showAuth(mode) {
     $('#authOverlay').classList.remove('hidden');
-    $('#appShell').classList.add('hidden');
+    setAuthMode(mode || 'listener');
+    const form = mode === 'owner' ? $('#signInForm') : ($('#listenerRegisterForm').classList.contains('hidden') ? $('#listenerSignInForm') : $('#listenerRegisterForm'));
+    form.querySelector('input').focus();
   }
 
   function logOut() {
-    NMAudio.pause();
-    objectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
-    objectUrls.clear();
-    state.activeTrackId = null;
-    state.queue = [];
-    state.queueIndex = -1;
-    state.playing = false;
-    state.currentTime = 0;
-    state.duration = 0;
     NMAuth.signOut();
-    renderNowPlaying();
-    $('#signInForm').reset();
-    $('#signUpForm').reset();
-    $$('.auth-tabs button').forEach(function (button, index) { button.classList.toggle('active', index === 0); });
-    $('#signInForm').classList.remove('hidden');
-    $('#signUpForm').classList.add('hidden');
-    showAuth();
-    $('#signInForm input[name="email"]').focus();
+    window.location.assign('index.php');
   }
 
   function enterApp() {
     const user = currentUser();
-    if (!user) {
-      showAuth();
-      return;
-    }
-    NMStore.activateUser(user.id);
-    $('#authOverlay').classList.add('hidden');
-    $('#appShell').classList.remove('hidden');
-    state.view = 'home';
-    state.playlistId = null;
-    $('#searchInput').value = '';
-    setView('home');
-  }
-
-  async function addAudioFiles(files, publishData) {
-    const list = Array.from(files || []);
-    if (!list.length) return;
-    for (const file of list) {
-      if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(file.name)) {
-        announce('Skipped ' + file.name + ': that file does not look like audio.');
-        continue;
-      }
-      const bits = file.name.replace(/\.[^.]+$/, '').split(' - ');
-      const supplied = publishData || {};
-      const artist = supplied.artist || (bits.length > 1 ? bits[0].trim() : (currentUser() || {}).name || 'Local upload');
-      const title = supplied.title || (bits.length > 1 ? bits.slice(1).join(' - ').trim() : bits[0].trim());
-      const audioId = 'audio-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-      const persistent = await NMStorage.putAudio(audioId, file);
-      const track = NMStore.addTrack({
-        title: title || 'Untitled audio',
-        artist: artist || 'Unknown artist',
-        album: supplied.album || 'Local files',
-        duration: 0,
-        source: 'local',
-        audioId: audioId,
-        fileName: file.name
-      });
-      if (!persistent) announce('Audio is available for this session, but this browser could not persist the file.');
-      else announce('Added “' + track.title + '” to your library.');
-    }
-    render();
+    if (!user) return;
+    window.location.assign(user.role === 'owner' ? 'admin/dashboard.php' : 'customer/home.php');
   }
 
   function bindEvents() {
-    $$('.primary-nav [data-view], #adminNav').forEach(function (button) {
+    $$('.primary-nav [data-view]').forEach(function (button) {
       button.addEventListener('click', function () { setView(button.dataset.view); });
     });
     document.addEventListener('click', function (event) {
-      const target = event.target.closest('[data-view], [data-play], [data-like], [data-add-playlist], [data-playlist-view], [data-album-view], [data-artist-view], [data-play-playlist], [data-queue-play], [data-delete-playlist], [data-remove-playlist], [data-delete-track], [data-modal-close], [data-modal-create-playlist], [data-toggle-playlist]');
+      const target = event.target.closest('[data-view], [data-category-mood], [data-play], [data-like], [data-add-playlist], [data-playlist-view], [data-album-view], [data-artist-view], [data-play-playlist], [data-queue-play], [data-delete-playlist], [data-remove-playlist], [data-delete-track], [data-modal-close], [data-modal-create-playlist], [data-toggle-playlist]');
       if (!target) return;
       if (target.hasAttribute('data-modal-close')) { closeModal(); return; }
-      if (target.hasAttribute('data-view') && !target.matches('.primary-nav [data-view], #adminNav')) {
+      if (target.hasAttribute('data-category-mood')) {
+        state.category = target.dataset.categoryMood;
+        state.query = '';
+        $('#searchInput').value = '';
+        setView('search');
+        return;
+      }
+      if (target.hasAttribute('data-view') && !target.matches('.primary-nav [data-view]')) {
         event.preventDefault();
         setView(target.dataset.view);
         return;
@@ -607,7 +680,7 @@
       }
       if (target.dataset.deleteTrack) {
         const user = currentUser();
-        if (!user || user.role !== 'admin') return;
+        if (!user || user.role !== 'owner') return;
         const track = getTrack(target.dataset.deleteTrack);
         if (track && window.confirm('Remove “' + track.title + '” from this local catalog?')) {
           if (state.activeTrackId === track.id) {
@@ -641,11 +714,13 @@
     $('#homeNewPlaylist').addEventListener('click', createPlaylistModal);
     $('#newPlaylistPage').addEventListener('click', createPlaylistModal);
     $('#heroPlay').addEventListener('click', function () {
-      const list = tracks();
-      if (list.length) startTrack(list[0].id, list.map(function (track) { return track.id; }), 0);
+      const album = albumGroups(tracks())[0];
+      const list = album ? album.trackIds : [];
+      if (list.length) startTrack(list[0], list, 0);
     });
     $('#searchInput').addEventListener('input', function (event) {
       state.query = event.target.value.trim();
+      state.category = '';
       if (state.query && state.view !== 'search') setView('search');
       else if (!state.query && state.view === 'search') setView('home');
       else render();
@@ -656,43 +731,6 @@
       state.libraryFilter = button.dataset.filter;
       $$('.filter-pill', $('#libraryFilters')).forEach(function (pill) { pill.classList.toggle('active', pill === button); });
       render();
-    });
-    $('#uploadButton').addEventListener('click', function () { $('#audioFileInput').click(); });
-    $('#audioFileInput').addEventListener('change', function (event) {
-      addAudioFiles(event.target.files);
-      event.target.value = '';
-    });
-    $('#adminAudioInput').addEventListener('change', function (event) {
-      state.adminFile = event.target.files[0] || null;
-      $('#adminFileName').textContent = state.adminFile ? state.adminFile.name : 'or publish a synth preview';
-    });
-    $('#publishForm').addEventListener('submit', async function (event) {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      const title = String(data.get('title') || '').trim();
-      const artist = String(data.get('artist') || '').trim();
-      if (state.adminFile) {
-        const file = state.adminFile;
-        await addAudioFiles([file], { title: title, artist: artist, album: String(data.get('album') || '').trim() || 'Studio releases' });
-        state.adminFile = null;
-        $('#adminFileName').textContent = 'or publish a synth preview';
-        $('#adminAudioInput').value = '';
-        event.currentTarget.reset();
-        return;
-      }
-      const url = String(data.get('url') || '').trim();
-      const album = String(data.get('album') || '').trim() || 'Studio releases';
-      const parsedUrl = url ? new URL(url) : null;
-      if (parsedUrl && !['http:', 'https:'].includes(parsedUrl.protocol)) {
-        announce('Audio URLs must use HTTP or HTTPS.');
-        return;
-      }
-      NMStore.addTrack(url
-        ? { title: title, artist: artist, album: album, source: 'url', url: url, duration: 0 }
-        : { title: title, artist: artist, album: album, source: 'synth', duration: 150, synth: { base: 123.47, tempo: 100, scale: [0, 3, 5, 7, 10, 12], wave: 'triangle' } });
-      event.currentTarget.reset();
-      render();
-      announce(url ? 'Audio URL published to your local catalog.' : 'Synth preview published to your local catalog.');
     });
     $('#exportBackup').addEventListener('click', async function () {
       try {
@@ -785,35 +823,48 @@
       setView('playlist', playlist.id);
       announce('Playlist created.');
     });
-    $$('.auth-tabs button').forEach(function (button) {
-      button.addEventListener('click', function () {
-        const signup = button.dataset.authTab === 'signup';
-        $$('.auth-tabs button').forEach(function (tab) { tab.classList.toggle('active', tab === button); });
-        $('#signInForm').classList.toggle('hidden', signup);
-        $('#signUpForm').classList.toggle('hidden', !signup);
-      });
+    $('#publicSignIn').addEventListener('click', function () { showAuth('listener'); });
+    $('#mobilePublicSignIn').addEventListener('click', function () { showAuth('listener'); });
+    $('#ownerSignIn').addEventListener('click', function () { showAuth('owner'); });
+    $('#mobileOwnerSignIn').addEventListener('click', function () { showAuth('owner'); });
+    $$('.auth-tabs [data-auth-mode]').forEach(function (button) {
+      button.addEventListener('click', function () { setAuthMode(button.dataset.authMode); });
+    });
+    $('#listenerRegisterToggle').addEventListener('click', function () {
+      setAuthMode($('#listenerRegisterForm').classList.contains('hidden') ? 'register' : 'listener');
+    });
+    $('#ownerSignInCancel').addEventListener('click', function () {
+      $('#authOverlay').classList.add('hidden');
     });
     $('#signInForm').addEventListener('submit', async function (event) {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       try {
-        const user = await NMAuth.signIn(data.get('email'), data.get('password'));
-        NMStore.activateUser(user.id);
-        await NMStore.syncRemote();
+        await NMAuth.signIn(data.get('email'), data.get('password'));
         enterApp();
       }
       catch (error) { announce(error.message); }
     });
-    $('#signUpForm').addEventListener('submit', async function (event) {
+    $('#listenerSignInForm').addEventListener('submit', async function (event) {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       try {
-        const user = await NMAuth.signUp({ name: data.get('name'), email: data.get('email'), password: data.get('password') });
-        NMStore.activateUser(user.id);
-        await NMStore.syncRemote();
+        await NMAuth.signIn(data.get('email'), data.get('password'));
         enterApp();
-      }
-      catch (error) { announce(error.message); }
+      } catch (error) { announce(error.message); }
+    });
+    $('#listenerRegisterForm').addEventListener('submit', async function (event) {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      try {
+        await NMAuth.register(data.get('name'), data.get('email'), data.get('password'));
+        enterApp();
+      } catch (error) { announce(error.message); }
+    });
+    $('#viewPlan').addEventListener('click', function () {
+      openModal('<div class="modal-header"><h2 id="modalTitle">NM Studio membership</h2><button class="icon-button" data-modal-close aria-label="Close dialog">×</button></div>' +
+        '<p class="auth-intro">Membership plans and billing are not configured in this version of NM Studio. No subscription or payment will be started.</p>' +
+        '<div class="modal-actions"><button class="button button-primary" type="button" data-modal-close>Keep listening</button></div>');
     });
     document.addEventListener('keydown', function (event) {
       const tag = event.target.tagName;
@@ -878,16 +929,23 @@
     window.requestAnimationFrame(drawVisualizer);
   }
 
-  function init() {
+  async function init() {
     window.addEventListener('nmstoragewarning', function (event) {
       if (event.detail && event.detail.message) announce(event.detail.message);
     });
     window.addEventListener('nmdatachange', render);
     NMStore.init();
-    const user = NMAuth.init();
+    const user = await NMAuth.init();
     NMAudio.init({
       onState: function (playing) {
+        if (!playing && state.pendingListeningSeconds >= 1) {
+          const wholeSeconds = Math.floor(state.pendingListeningSeconds);
+          NMStore.addListeningTime(wholeSeconds);
+          state.pendingListeningSeconds -= wholeSeconds;
+          renderStats();
+        }
         state.playing = playing;
+        state.lastAudioTime = playing ? NMAudio.getCurrentTime() : null;
         renderNowPlaying();
       },
       onTime: updateTime,
@@ -898,8 +956,20 @@
     NMAudio.setEQ(NMStore.getEq());
     bindEvents();
     render();
-    if (user) enterApp();
-    else showAuth();
+    if (user) {
+      $('#appShell').classList.remove('hidden');
+      $('#authOverlay').classList.add('hidden');
+      NMStore.activateUser(user.id);
+      NMStore.syncRemote().then(function (available) {
+        if (!available) announce('Published catalog could not be loaded from the server.');
+      });
+    } else {
+      $('#appShell').classList.remove('hidden');
+      $('#authOverlay').classList.add('hidden');
+      NMStore.syncRemote().then(function (available) {
+        if (!available) announce('Published catalog could not be loaded from the server.');
+      });
+    }
     window.requestAnimationFrame(drawVisualizer);
   }
 

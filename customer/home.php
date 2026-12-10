@@ -8,9 +8,9 @@ require_once __DIR__ . '/../includes/music.php';
 
 $user = app_require_user();
 $pdo = app_db();
-$tracks = $pdo->query('SELECT id, title, artist, album, mood, source_type, audio_url FROM tracks ORDER BY created_at DESC, id DESC LIMIT 12')->fetchAll();
+$tracks = $pdo->query('SELECT id, title, artist, album, mood, source_type, audio_url, audio_path, description, thumbnail_path, media_type FROM tracks WHERE published = 1 ORDER BY created_at DESC, id DESC LIMIT 12')->fetchAll();
 $statement = $pdo->prepare(
-    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url FROM listening_history h JOIN tracks t ON t.id = h.track_id WHERE h.user_id = ? ORDER BY h.played_at DESC LIMIT 8'
+    'SELECT t.id, t.title, t.artist, t.album, t.mood, t.source_type, t.audio_url, t.audio_path, t.description, t.thumbnail_path, t.media_type FROM listening_history h JOIN tracks t ON t.id = h.track_id WHERE h.user_id = ? AND t.published = 1 ORDER BY h.played_at DESC LIMIT 8'
 );
 $statement->execute([(int) $user['id']]);
 $recent = $statement->fetchAll();
