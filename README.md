@@ -53,6 +53,8 @@ Apply `database/migrations/003_add_audio_paths.sql` and `database/migrations/004
 
 The owner dashboard lists uploaded songs and videos and requires confirmation before deleting a track. Deletion removes the database record, playlist references, likes/history references, and associated audio/video/thumbnail files. Customers cannot invoke deletion and only receive published tracks from the catalog API.
 
+The delete confirmation modal shows the song title and artist and requires an explicit **Delete Permanently** action. Media paths are validated against `uploads/`, shared files are preserved, missing files are tolerated, and database changes are committed only after the associated files are staged safely.
+
 ## Privacy and security
 
 The public player keeps guest preferences in browser storage. Signed-in listener accounts store their profile, likes, playlists, listening history, and preferences on the server. This account data is not owner access control. Server catalog changes and uploads are protected by PHP session validation and CSRF tokens. Database backups can contain private account and music data, so store and share them carefully.

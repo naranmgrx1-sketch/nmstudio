@@ -113,6 +113,58 @@ function delete_track_record(PDO $pdo, int $trackId): array
         respond(404, ['success' => false, 'error' => 'That song was not found.']);
     }
 
+    $paths = array_values(array_unique(array_filter([
+        (string) ($track['audio_path'] ?? ''),
+        (string) ($track['video_audio_path'] ?? ''),
+        (string) ($track['video_path'] ?? ''),
+        (string) ($track['thumbnail_path'] ?? ''),
+    ])));
+    $deletePaths = [];
+    foreach ($paths as $path) {
+        if (!app_media_path_is_safe($path, 'uploads') &&
+            !app_media_path_is_safe($path, 'uploads/audio') &&
+            !app_media_path_is_safe($path, 'uploads/videos') &&
+            !app_media_path_is_safe($path, 'uploads/thumbnails')) {
+            respond(422, ['success' => false, 'error' => 'A stored media path is invalid and was not deleted.']);
+        }
+
+        $referenceStatement = $pdo->prepare(
+            'SELECT
+                (SELECT COUNT(*) FROM tracks WHERE id <> ? AND (audio_path = ? OR thumbnail_path = ?)) +
+                (SELECT COUNT(*) FROM media_videos WHERE track_id <> ? AND (video_path = ? OR audio_path = ? OR thumbnail_path = ?))'
+        );
+        $referenceStatement->execute([
+            $trackId,
+            $path,
+            $path,
+            $trackId,
+            $path,
+            $path,
+            $path,
+        ]);
+        if ((int) $referenceStatement->fetchColumn() === 0) {
+            $deletePaths[] = $path;
+        }
+    }
+
+    $stagedFiles = [];
+    foreach ($deletePaths as $path) {
+        $file = app_media_file_path($path);
+        if (!$file) {
+            continue;
+        }
+        $staged = dirname($file) . DIRECTORY_SEPARATOR . '.' . basename($file) . '.delete-' . bin2hex(random_bytes(8));
+        if (!rename($file, $staged)) {
+            foreach ($stagedFiles as $restore) {
+                if (is_file($restore['staged'])) {
+                    rename($restore['staged'], $restore['original']);
+                }
+            }
+            respond(500, ['success' => false, 'error' => 'A media file could not be prepared for deletion.']);
+        }
+        $stagedFiles[] = ['original' => $file, 'staged' => $staged];
+    }
+
     $pdo->beginTransaction();
     try {
         $playlistRows = $pdo->query('SELECT id, track_ids FROM playlists')->fetchAll();
@@ -141,16 +193,18 @@ function delete_track_record(PDO $pdo, int $trackId): array
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
+        foreach ($stagedFiles as $restore) {
+            if (is_file($restore['staged'])) {
+                rename($restore['staged'], $restore['original']);
+            }
+        }
         throw $error;
     }
 
-    foreach (array_unique(array_filter([
-        (string) ($track['audio_path'] ?? ''),
-        (string) ($track['video_audio_path'] ?? ''),
-        (string) ($track['video_path'] ?? ''),
-        (string) ($track['thumbnail_path'] ?? ''),
-    ])) as $path) {
-        app_delete_media_file($path);
+    foreach ($stagedFiles as $file) {
+        if (!app_delete_staged_media_file($file['staged'])) {
+            respond(500, ['success' => false, 'error' => 'The database record was deleted, but a media file could not be removed.']);
+        }
     }
     return ['deleted' => true, 'title' => (string) $track['title']];
 }
