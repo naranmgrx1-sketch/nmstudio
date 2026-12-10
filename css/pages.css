@@ -1,0 +1,330 @@
+.page-app-shell {
+  min-height: 100vh;
+  grid-template-columns: 230px minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+  margin: 0 0 26px;
+}
+
+.page-app-shell .section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 14px;
+}
+
+.page-app-shell .section-heading h2 {
+  margin: 5px 0 0;
+  font: 600 18px var(--display);
+}
+
+.page-app-shell .page-search {
+  display: grid;
+  gap: 8px;
+  max-width: 720px;
+  margin-bottom: 18px;
+  color: #e9d5ff;
+  font-size: 11px;
+}
+
+.page-app-shell .page-search > div {
+  display: flex;
+  gap: 8px;
+}
+
+.page-app-shell .page-search input,
+.page-app-shell .page-add-track select {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: rgba(15, 8, 28, .75);
+  color: var(--ink);
+}
+
+.page-app-shell .page-result-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 8px 8px 54px;
+  color: #d8b4fe;
+  font-size: 10px;
+}
+
+.page-app-shell .page-add-track {
+  display: flex;
+  gap: 8px;
+  max-width: 600px;
+  margin-top: 12px;
+}
+
+.page-app-shell .page-add-track select {
+  flex: 1;
+}
+
+.page-app-shell .page-create-playlist {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  max-width: 640px;
+}
+
+.page-app-shell .page-create-playlist h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.page-app-shell .page-playlist-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.page-app-shell .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.page-app-shell .sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.page-app-shell .main-panel {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.page-app-shell .topbar {
+  justify-content: space-between;
+}
+
+.page-app-shell .page-context {
+  margin-right: auto;
+  color: #e9d5ff;
+  font: 600 13px var(--display);
+}
+
+.page-app-shell .page-content {
+  padding: 8px 26px 40px;
+}
+
+.page-app-shell .page-heading {
+  padding-top: 20px;
+}
+
+.page-app-shell .page-notice:empty {
+  display: none;
+}
+
+.page-app-shell .page-notice {
+  margin: 12px 0;
+  color: #f0abdb;
+  font-size: 12px;
+}
+
+.page-app-shell .page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.page-app-shell .page-card,
+.page-app-shell .page-song-card,
+.page-app-shell .page-form-card,
+.page-app-shell .page-table-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-bg-elevated);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1);
+}
+
+.page-app-shell .page-card h2,
+.page-app-shell .page-card h3 {
+  margin: 0 0 8px;
+  font: 600 15px var(--display);
+}
+
+.page-app-shell .page-card p,
+.page-app-shell .page-card small {
+  color: var(--muted);
+}
+
+.page-app-shell .page-song-list {
+  display: grid;
+  gap: 10px;
+}
+
+.page-app-shell .page-song-card {
+  display: grid;
+  grid-template-columns: 42px minmax(110px, 1fr) minmax(150px, 240px) 30px;
+  align-items: center;
+  gap: 12px;
+}
+
+.page-app-shell .page-song-cover {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #c084fc, #6d28d9 65%, #31204d);
+  color: #fff;
+  font-size: 18px;
+}
+
+.page-app-shell .page-song-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.page-app-shell .page-song-copy strong,
+.page-app-shell .page-song-copy span,
+.page-app-shell .page-song-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-app-shell .page-song-copy strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.page-app-shell .page-song-copy span,
+.page-app-shell .page-song-copy small,
+.page-app-shell .unavailable-audio {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.page-app-shell audio {
+  width: 100%;
+  height: 36px;
+}
+
+.page-app-shell .page-form-card {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+}
+
+.page-app-shell .page-form-card label {
+  display: grid;
+  gap: 6px;
+  color: #e9d5ff;
+  font-size: 11px;
+}
+
+.page-app-shell .page-form-card input,
+.page-app-shell .page-form-card textarea,
+.page-app-shell .page-form-card select {
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: rgba(15, 8, 28, .75);
+  color: var(--ink);
+}
+
+.page-app-shell .page-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.page-app-shell .page-table th,
+.page-app-shell .page-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.page-app-shell .page-table th {
+  color: #d8b4fe;
+  font: 9px var(--mono);
+}
+
+.page-app-shell .page-inline-form {
+  display: inline;
+}
+
+.page-app-shell .page-kpi {
+  color: #e9d5ff;
+  font: 700 24px var(--display);
+}
+
+.page-app-shell .page-badge {
+  color: #d8b4fe;
+  font: 9px var(--mono);
+  letter-spacing: .8px;
+}
+
+.page-app-shell .page-auth {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.page-app-shell .page-auth .auth-card {
+  width: min(440px, 100%);
+}
+
+@media (max-width: 800px) {
+  .page-app-shell {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .page-app-shell .sidebar {
+    display: none !important;
+  }
+
+  .page-app-shell .main-panel {
+    grid-column: 1;
+  }
+
+  .page-app-shell .page-content {
+    padding: 4px 14px 30px;
+  }
+}
+
+@media (max-width: 560px) {
+  .page-app-shell .page-song-card {
+    grid-template-columns: 38px minmax(0, 1fr) 28px;
+    gap: 9px;
+  }
+
+  .page-app-shell .page-song-cover {
+    width: 38px;
+    height: 38px;
+  }
+
+  .page-app-shell .page-song-card audio,
+  .page-app-shell .page-song-card .unavailable-audio {
+    grid-column: 2 / 4;
+  }
+
+  .page-app-shell .page-table-card {
+    overflow-x: auto;
+  }
+
+  .page-app-shell .page-create-playlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-app-shell .page-add-track {
+    flex-direction: column;
+  }
+}

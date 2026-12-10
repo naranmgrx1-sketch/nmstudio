@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const STATE_KEY = 'nmstudio_state_v1';
+  const OWNER_MIGRATION_KEY = 'nmstudio_state_owner_migration_v1';
   const seedTracks = [
     { id: 'seed-horizon', title: 'Emerald Horizon', artist: 'NM Studio', album: 'Green Line Sessions', duration: 150, source: 'synth', synth: { base: 110, tempo: 94, scale: [0, 3, 7, 10, 12, 15], wave: 'triangle' } },
     { id: 'seed-focus', title: 'Midnight Focus', artist: 'Koda Beats', album: 'Deep Work Vol. 1', duration: 180, source: 'synth', synth: { base: 130.81, tempo: 102, scale: [0, 2, 4, 7, 9, 12], wave: 'sine' } },
@@ -14,14 +15,46 @@
     { id: 'mix-energy', name: 'High Energy', description: 'Bright tempos to keep you moving.', trackIds: ['seed-neon', 'seed-solaris', 'seed-runner'] }
   ];
   let state;
+  let ownerId = 'guest';
+
+  function stateKey(id) {
+    return id === 'guest' ? STATE_KEY : STATE_KEY + '_user_' + encodeURIComponent(id);
+  }
 
   function makeId(prefix) {
     return prefix + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   }
 
   function persist() {
-    const saved = NMStorage.set(STATE_KEY, state);
+    const saved = NMStorage.set(stateKey(ownerId), state);
     return saved;
+  }
+
+  function normalizeState(saved) {
+    if (!saved || !Array.isArray(saved.tracks) || !Array.isArray(saved.playlists)) return null;
+    return {
+      tracks: saved.tracks.filter(function (track) { return track && typeof track.id === 'string' && typeof track.title === 'string'; }),
+      playlists: saved.playlists.filter(function (playlist) { return playlist && typeof playlist.id === 'string' && typeof playlist.name === 'string'; }),
+      likes: Array.isArray(saved.likes) ? saved.likes : [],
+      recent: Array.isArray(saved.recent) ? saved.recent : [],
+      volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.72,
+      shuffle: Boolean(saved.shuffle),
+      repeat: ['off', 'all', 'one'].includes(saved.repeat) ? saved.repeat : 'off',
+      eq: saved.eq && typeof saved.eq === 'object' ? saved.eq : { low: 0, mid: 0, high: 0 }
+    };
+  }
+
+  function defaultState() {
+    return {
+      tracks: seedTracks.map(function (track) { return Object.assign({}, track); }),
+      playlists: seedPlaylists.map(function (list) { return Object.assign({}, list, { trackIds: list.trackIds.slice() }); }),
+      likes: ['seed-horizon'],
+      recent: [],
+      volume: 0.72,
+      shuffle: false,
+      repeat: 'off',
+      eq: { low: 0, mid: 0, high: 0 }
+    };
   }
 
   function saveRemote(method, item) {
@@ -68,23 +101,29 @@
   }
 
   function init() {
-    const saved = NMStorage.get(STATE_KEY, null);
-    if (saved && Array.isArray(saved.tracks) && Array.isArray(saved.playlists)) {
-      state = {
-        tracks: saved.tracks.filter(function (track) { return track && typeof track.id === 'string' && typeof track.title === 'string'; }),
-        playlists: saved.playlists.filter(function (playlist) { return playlist && typeof playlist.id === 'string' && typeof playlist.name === 'string'; }),
-        likes: Array.isArray(saved.likes) ? saved.likes : [],
-        recent: Array.isArray(saved.recent) ? saved.recent : [],
-        volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.72,
-        shuffle: Boolean(saved.shuffle),
-        repeat: ['off', 'all', 'one'].includes(saved.repeat) ? saved.repeat : 'off',
-        eq: saved.eq && typeof saved.eq === 'object' ? saved.eq : { low: 0, mid: 0, high: 0 }
-      };
+    ownerId = 'guest';
+    state = normalizeState(NMStorage.get(stateKey(ownerId), null)) || defaultState();
+    persist();
+  }
+
+  function activateUser(id) {
+    const nextOwner = String(id || '').trim();
+    if (!nextOwner) throw new Error('A signed-in user is required to load a private library.');
+    if (nextOwner === ownerId) return false;
+    persist();
+    const saved = normalizeState(NMStorage.get(stateKey(nextOwner), null));
+    if (saved) {
+      state = saved;
+      NMStorage.set(OWNER_MIGRATION_KEY, true);
+    } else if (!NMStorage.get(OWNER_MIGRATION_KEY, false)) {
+      state = normalizeState(NMStorage.get(STATE_KEY, null)) || defaultState();
+      NMStorage.set(OWNER_MIGRATION_KEY, true);
     } else {
-      state = { tracks: seedTracks.map(function (track) { return Object.assign({}, track); }), playlists: seedPlaylists.map(function (list) { return Object.assign({}, list, { trackIds: list.trackIds.slice() }); }), likes: ['seed-horizon'], recent: [], volume: 0.72, shuffle: false, repeat: 'off', eq: { low: 0, mid: 0, high: 0 } };
-      persist();
+      state = defaultState();
     }
-    syncRemote();
+    ownerId = nextOwner;
+    persist();
+    return true;
   }
 
   function addTrack(track) {
@@ -244,6 +283,7 @@
 
   window.NMStore = {
     init: init,
+    activateUser: activateUser,
     addTrack: addTrack,
     addPlaylist: addPlaylist,
     togglePlaylistTrack: togglePlaylistTrack,

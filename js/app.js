@@ -3,6 +3,8 @@
   const state = {
     view: 'home',
     playlistId: null,
+    album: null,
+    artistName: null,
     query: '',
     libraryFilter: 'all',
     activeTrackId: null,
@@ -65,6 +67,8 @@
     } else if (state.view === 'liked') {
       const likes = NMStore.getLikedIds();
       list = list.filter(function (track) { return likes.includes(track.id); });
+    } else if (state.view === 'history') {
+      list = NMStore.getRecentIds().map(getTrack).filter(Boolean);
     } else if (state.view === 'library' && state.libraryFilter !== 'all') {
       list = list.filter(function (track) { return state.libraryFilter === 'synth' ? track.source === 'synth' : track.source !== 'synth'; });
     }
@@ -132,6 +136,8 @@
     }
     state.view = view;
     state.playlistId = view === 'playlist' ? playlistId : null;
+    state.album = view === 'album' ? playlistId : null;
+    state.artistName = view === 'artist' ? playlistId : null;
     state.query = $('#searchInput').value.trim();
     $$('.view').forEach(function (element) { element.classList.add('hidden'); });
     const target = view === 'playlist' ? $('#playlistView') : $('#' + view + 'View');
@@ -147,7 +153,7 @@
     const user = currentUser();
     if (!user) return;
     $('#userName').textContent = user.name;
-    $('#userRole').textContent = user.role.toUpperCase() + ' · LOCAL';
+    $('#userRole').textContent = user.role.toUpperCase() + (/^\d+$/.test(String(user.id)) ? ' · SERVER' : ' · LOCAL');
     $('#userAvatar').textContent = user.name.trim().charAt(0).toUpperCase() || 'N';
     $('#adminNav').classList.toggle('hidden', user.role !== 'admin');
     $('#mobileAdminNav').classList.toggle('hidden', user.role !== 'admin');
@@ -168,6 +174,79 @@
       '<div class="playlist-tools"><button class="button button-primary" data-play-playlist="' + escapeHtml(playlist.id) + '">▶ Play playlist</button><button class="button button-quiet" data-delete-playlist="' + escapeHtml(playlist.id) + '">Delete playlist</button></div>' +
       '<div class="track-list" id="detailTracks"></div>';
     renderTrackList($('#detailTracks'), visibleTracks(), { removable: true, emptyTitle: 'This playlist is still a blank canvas', emptyDetail: 'Add tracks using the ＋ button beside any song.' });
+  }
+
+  function renderSearch() {
+    const query = state.query.toLowerCase();
+    const matches = tracks().filter(trackMatches);
+    const albums = new Map();
+    const artists = new Set(nepaliArtists);
+    tracks().forEach(function (track) {
+      const artist = String(track.artist || 'Unknown artist');
+      const album = String(track.album || 'Single');
+      const key = artist.toLowerCase() + '\u0000' + album.toLowerCase();
+      const item = albums.get(key) || { name: album, artist: artist, trackIds: [] };
+      item.trackIds.push(track.id);
+      albums.set(key, item);
+      artists.add(artist);
+    });
+    const matchingAlbums = Array.from(albums.values()).filter(function (album) {
+      return album.name.toLowerCase().includes(query) || album.artist.toLowerCase().includes(query) ||
+        matches.some(function (track) {
+          return String(track.album || 'Single').toLowerCase() === album.name.toLowerCase() &&
+            String(track.artist || 'Unknown artist').toLowerCase() === album.artist.toLowerCase();
+        });
+    });
+    const matchingArtists = Array.from(artists).filter(function (artist) {
+      return artist.toLowerCase().includes(query) || matches.some(function (track) {
+        return String(track.artist || 'Unknown artist').toLowerCase() === artist.toLowerCase();
+      });
+    });
+    const matchingPlaylists = visiblePlaylists();
+    $('#searchSummary').textContent = matches.length + ' songs · ' + matchingAlbums.length + ' albums · ' +
+      matchingArtists.length + ' artists · ' + matchingPlaylists.length + ' playlists';
+    renderTrackList($('#searchTracks'), matches, { emptyTitle: 'No matching songs', emptyDetail: 'Try a track title, artist, or album.' });
+    $('#searchAlbums').innerHTML = matchingAlbums.length ? matchingAlbums.map(function (album) {
+      return '<button class="playlist-card album-card" data-album-view="' + escapeHtml(JSON.stringify({ name: album.name, artist: album.artist })) + '">' +
+        '<span class="playlist-cover"><span>♫</span></span><span class="playlist-info"><strong>' + escapeHtml(album.name) +
+        '</strong><small>' + escapeHtml(album.artist) + ' · ' + album.trackIds.length + (album.trackIds.length === 1 ? ' track' : ' tracks') +
+        '</small></span></button>';
+    }).join('') : emptyMessage('No matching albums', 'Search by an album title or artist.');
+    $('#searchArtists').innerHTML = matchingArtists.length ? matchingArtists.map(function (artist) {
+      return '<button class="artist-card" data-artist-view="' + escapeHtml(artist) + '"><span class="artist-monogram" aria-hidden="true">♫</span>' +
+        '<span class="artist-copy"><strong>' + escapeHtml(artist) + '</strong><small>View artist tracks</small></span></button>';
+    }).join('') : emptyMessage('No matching artists', 'Search for an artist in your library.');
+    renderPlaylistCards($('#searchPlaylists'), matchingPlaylists);
+  }
+
+  function renderAlbumDetail() {
+    const album = state.album;
+    if (!album) {
+      $('#albumDetail').innerHTML = emptyMessage('Album not found', 'Choose an album from search results.');
+      return;
+    }
+    const list = tracks().filter(function (track) {
+      return String(track.album || 'Single').toLowerCase() === album.name.toLowerCase() &&
+        String(track.artist || 'Unknown artist').toLowerCase() === album.artist.toLowerCase();
+    });
+    $('#albumDetail').innerHTML = '<header class="playlist-hero"><div class="playlist-hero-art">♫</div><div class="playlist-hero-copy">' +
+      '<span class="eyebrow">ALBUM</span><h1>' + escapeHtml(album.name) + '</h1><p>' + escapeHtml(album.artist) +
+      '</p><span class="result-count">' + list.length + (list.length === 1 ? ' TRACK' : ' TRACKS') + '</span></div></header>' +
+      '<div class="track-list" id="albumTracks"></div>';
+    renderTrackList($('#albumTracks'), list, { emptyTitle: 'No songs in this album', emptyDetail: 'Add licensed audio to your library to fill it out.' });
+  }
+
+  function renderArtistDetail() {
+    const artist = state.artistName;
+    if (!artist) {
+      $('#artistDetail').innerHTML = emptyMessage('Artist not found', 'Choose an artist from search results.');
+      return;
+    }
+    const list = tracks().filter(function (track) { return String(track.artist || 'Unknown artist').toLowerCase() === artist.toLowerCase(); });
+    $('#artistDetail').innerHTML = '<header class="playlist-hero"><div class="playlist-hero-art">♫</div><div class="playlist-hero-copy">' +
+      '<span class="eyebrow">ARTIST</span><h1>' + escapeHtml(artist) + '</h1><p>Music in your listening room</p><span class="result-count">' +
+      list.length + (list.length === 1 ? ' TRACK' : ' TRACKS') + '</span></div></header><div class="track-list" id="artistTracks"></div>';
+    renderTrackList($('#artistTracks'), list, { emptyTitle: 'No songs by this artist yet', emptyDetail: 'Add licensed audio to discover it here.' });
   }
 
   function renderQueue() {
@@ -229,13 +308,20 @@
       const recent = NMStore.getRecentIds().map(getTrack).filter(function (track) { return track && trackMatches(track); });
       $('#recentSection').classList.toggle('hidden', !recent.length);
       renderTrackList($('#recentTracks'), recent.slice(0, 5), { emptyTitle: '', emptyDetail: '' });
-    } else if (state.view === 'library' || state.view === 'liked') {
+    } else if (state.view === 'library' || state.view === 'liked' || state.view === 'history') {
       const list = visibleTracks();
-      renderTrackList($(state.view === 'library' ? '#libraryTracks' : '#likedTracks'), list, {
-        emptyTitle: state.view === 'liked' ? 'Make it a favorite' : 'Your library is ready',
-        emptyDetail: state.view === 'liked' ? 'Tap the heart on a track to keep it here.' : 'Add audio from your device, or explore studio originals.'
+      const listElement = state.view === 'library' ? '#libraryTracks' : state.view === 'liked' ? '#likedTracks' : '#historyTracks';
+      renderTrackList($(listElement), list, {
+        emptyTitle: state.view === 'liked' ? 'Make it a favorite' : state.view === 'history' ? 'Nothing played yet' : 'Your library is ready',
+        emptyDetail: state.view === 'liked' ? 'Tap the heart on a track to keep it here.' : state.view === 'history' ? 'Tracks you play will appear here.' : 'Add audio from your device, or explore studio originals.'
       });
       if (state.view === 'library') $('#libraryCount').textContent = list.length + ' TRACKS';
+    } else if (state.view === 'search') {
+      renderSearch();
+    } else if (state.view === 'album') {
+      renderAlbumDetail();
+    } else if (state.view === 'artist') {
+      renderArtistDetail();
     } else if (state.view === 'playlists') {
       renderPlaylistCards($('#playlistPageGrid'), visiblePlaylists());
     } else if (state.view === 'playlist') {
@@ -397,7 +483,16 @@
 
   function logOut() {
     NMAudio.pause();
+    objectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+    objectUrls.clear();
+    state.activeTrackId = null;
+    state.queue = [];
+    state.queueIndex = -1;
+    state.playing = false;
+    state.currentTime = 0;
+    state.duration = 0;
     NMAuth.signOut();
+    renderNowPlaying();
     $('#signInForm').reset();
     $('#signUpForm').reset();
     $$('.auth-tabs button').forEach(function (button, index) { button.classList.toggle('active', index === 0); });
@@ -408,6 +503,12 @@
   }
 
   function enterApp() {
+    const user = currentUser();
+    if (!user) {
+      showAuth();
+      return;
+    }
+    NMStore.activateUser(user.id);
     $('#authOverlay').classList.add('hidden');
     $('#appShell').classList.remove('hidden');
     state.view = 'home';
@@ -450,7 +551,7 @@
       button.addEventListener('click', function () { setView(button.dataset.view); });
     });
     document.addEventListener('click', function (event) {
-      const target = event.target.closest('[data-view], [data-play], [data-like], [data-add-playlist], [data-playlist-view], [data-play-playlist], [data-queue-play], [data-delete-playlist], [data-remove-playlist], [data-delete-track], [data-modal-close], [data-modal-create-playlist], [data-toggle-playlist]');
+      const target = event.target.closest('[data-view], [data-play], [data-like], [data-add-playlist], [data-playlist-view], [data-album-view], [data-artist-view], [data-play-playlist], [data-queue-play], [data-delete-playlist], [data-remove-playlist], [data-delete-track], [data-modal-close], [data-modal-create-playlist], [data-toggle-playlist]');
       if (!target) return;
       if (target.hasAttribute('data-modal-close')) { closeModal(); return; }
       if (target.hasAttribute('data-view') && !target.matches('.primary-nav [data-view], #adminNav')) {
@@ -471,6 +572,12 @@
       }
       if (target.dataset.addPlaylist) { addToPlaylistModal(target.dataset.addPlaylist); return; }
       if (target.dataset.playlistView) { setView('playlist', target.dataset.playlistView); return; }
+      if (target.dataset.albumView) {
+        try { setView('album', JSON.parse(target.dataset.albumView)); }
+        catch (error) { announce('That album could not be opened.'); }
+        return;
+      }
+      if (target.dataset.artistView) { setView('artist', target.dataset.artistView); return; }
       if (target.dataset.playPlaylist) {
         const playlist = NMStore.getPlaylist(target.dataset.playPlaylist);
         if (playlist && playlist.trackIds.length) startTrack(playlist.trackIds[0], playlist.trackIds, 0);
@@ -537,7 +644,12 @@
       const list = tracks();
       if (list.length) startTrack(list[0].id, list.map(function (track) { return track.id; }), 0);
     });
-    $('#searchInput').addEventListener('input', function (event) { state.query = event.target.value.trim(); render(); });
+    $('#searchInput').addEventListener('input', function (event) {
+      state.query = event.target.value.trim();
+      if (state.query && state.view !== 'search') setView('search');
+      else if (!state.query && state.view === 'search') setView('home');
+      else render();
+    });
     $('#libraryFilters').addEventListener('click', function (event) {
       const button = event.target.closest('[data-filter]');
       if (!button) return;
@@ -684,13 +796,23 @@
     $('#signInForm').addEventListener('submit', async function (event) {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      try { await NMAuth.signIn(data.get('email'), data.get('password')); enterApp(); }
+      try {
+        const user = await NMAuth.signIn(data.get('email'), data.get('password'));
+        NMStore.activateUser(user.id);
+        await NMStore.syncRemote();
+        enterApp();
+      }
       catch (error) { announce(error.message); }
     });
     $('#signUpForm').addEventListener('submit', async function (event) {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      try { await NMAuth.signUp({ name: data.get('name'), email: data.get('email'), password: data.get('password'), role: data.get('role') }); enterApp(); }
+      try {
+        const user = await NMAuth.signUp({ name: data.get('name'), email: data.get('email'), password: data.get('password') });
+        NMStore.activateUser(user.id);
+        await NMStore.syncRemote();
+        enterApp();
+      }
       catch (error) { announce(error.message); }
     });
     document.addEventListener('keydown', function (event) {
@@ -748,7 +870,7 @@
     for (let i = 0; i < bars; i += 1) {
       const value = frequency ? frequency[Math.floor(i / bars * frequency.length)] / 255 : (state.playing ? .2 + Math.abs(Math.sin(time + i * .42)) * .45 : .045 + Math.abs(Math.sin(time / 2 + i * .2)) * .045);
       const barHeight = Math.max(2 * pixelRatio, value * (height * .8));
-      context.fillStyle = i % 5 === 0 ? '#99bd60' : '#748b50';
+      context.fillStyle = i % 5 === 0 ? '#d8b4fe' : '#8b5cf6';
       context.globalAlpha = .4 + value * .8;
       context.fillRect(i * (barWidth + gap), (height - barHeight) / 2, barWidth, barHeight);
     }

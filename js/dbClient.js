@@ -1,9 +1,10 @@
 (function () {
   'use strict';
+  let csrfToken = '';
 
   function isAvailable() {
-    return window.location.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+    return window.location.protocol === 'https:' ||
+      (window.location.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname));
   }
 
   async function request(action, method, body) {
@@ -13,7 +14,8 @@
     try {
       const response = await window.fetch('api.php?action=' + encodeURIComponent(action), {
         method: method || 'GET',
-        headers: body ? { 'Content-Type': 'application/json' } : {},
+        credentials: 'same-origin',
+        headers: body ? Object.assign({ 'Content-Type': 'application/json' }, csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) : {},
         body: body ? JSON.stringify(body) : undefined,
         signal: controller ? controller.signal : undefined
       });
@@ -43,7 +45,7 @@
       remoteId: String(track.id),
       title: String(track.title || ''),
       artist: String(track.artist || 'Unknown artist'),
-      album: 'Single',
+      album: String(track.album || 'Single'),
       duration: 150,
       source: source,
       mood: String(track.mood || '')
@@ -72,17 +74,23 @@
     health: function () { return request('health', 'GET'); },
     getTracks: async function () { return (await request('tracks', 'GET')).map(toTrack); },
     saveTrack: function (track) {
+      const user = window.NMAuth && window.NMAuth.getCurrentUser();
+      if (!user || user.role !== 'admin') return Promise.resolve(null);
       const source = track.source === 'synth' || track.source === 'local' || track.source === 'url' ? track.source : 'database';
+      if (source === 'local') return Promise.resolve(null);
       return request('tracks', 'POST', {
         id: track.remoteId || track.id,
         title: track.title,
         artist: track.artist || 'Unknown artist',
+        album: track.album || 'Single',
         mood: track.mood || '',
         source_type: source,
         audio_url: source === 'url' ? (track.url || track.audio_url || '') : ''
       });
     },
     deleteTrack: function (track) {
+      const user = window.NMAuth && window.NMAuth.getCurrentUser();
+      if (!user || user.role !== 'admin') return Promise.resolve(null);
       return request('tracks', 'POST', { id: track.remoteId || track.id, title: track.title, artist: track.artist, deleted: true });
     },
     getPlaylists: async function () { return (await request('playlists', 'GET')).map(toPlaylist); },
@@ -107,11 +115,24 @@
         deleted: true
       });
     },
-    signIn: function (email, password) {
-      return request('login', 'POST', { email: email, password: password });
+    signIn: function (identifier, password) {
+      return request('login', 'POST', { identifier: identifier, password: password }).then(function (result) {
+        csrfToken = result.csrfToken || '';
+        return result.user;
+      });
     },
     signUp: function (data) {
-      return request('register', 'POST', data);
+      return request('register', 'POST', {
+        name: data.name,
+        email: data.email,
+        password: data.password
+      }).then(function (result) {
+        csrfToken = result.csrfToken || '';
+        return result.user;
+      });
+    },
+    signOut: function () {
+      return request('logout', 'POST', {}).finally(function () { csrfToken = ''; });
     }
   };
 }());

@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10110f">
-  <meta name="description" content="NMStudio — a personal music player and creative listening space.">
-  <title>NMStudio — your listening room</title>
+  <meta name="theme-color" content="#090512">
+  <meta name="description" content="NM Studio — your purple liquid-glass listening room for licensed audio and personal playlists.">
+  <title>NM Studio — Your Listening Room</title>
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/studio.css">
@@ -21,16 +21,16 @@
         <button class="nav-link active" data-view="home"><span class="nav-icon">⌂</span> Home</button>
         <button class="nav-link" data-view="library"><span class="nav-icon">▤</span> Your library</button>
         <button class="nav-link" data-view="playlists"><span class="nav-icon">▧</span> Playlists</button>
+        <button class="nav-link hidden" data-view="admin" id="adminNav"><span class="nav-icon">◈</span> Database &amp; sync</button>
       </nav>
       <div class="sidebar-rule"></div>
       <div class="section-label"><span>YOUR COLLECTION</span><button class="icon-button small" id="newPlaylistButton" aria-label="Create playlist" title="Create playlist">＋</button></div>
       <button class="collection-link" data-view="liked"><span class="liked-icon">♥</span><span>Liked songs<small id="likedCount">0 tracks</small></span></button>
       <div id="playlistNav" class="playlist-nav"></div>
       <div class="sidebar-bottom">
-        <button class="nav-link admin-link hidden" id="adminNav" data-view="admin"><span class="nav-icon">◈</span> Database &amp; sync</button>
         <div class="account-card">
           <div class="avatar" id="userAvatar">N</div>
-          <div class="account-copy"><strong id="userName">Listener</strong><small id="userRole">CUSTOMER</small></div>
+          <div class="account-copy"><strong id="userName">Listener</strong><small id="userRole">LISTENING ROOM</small></div>
           <button class="logout-button" id="signOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
         </div>
       </div>
@@ -49,7 +49,7 @@
         <button data-view="library"><span>▤</span> Library</button>
         <button data-view="playlists"><span>▧</span> Playlists</button>
         <button data-view="liked"><span>♥</span> Liked</button>
-        <button class="hidden" id="mobileAdminNav" data-view="admin"><span>◈</span> Sync</button>
+        <button class="hidden" data-view="admin" id="mobileAdminNav"><span>◈</span> Sync</button>
         <button class="mobile-logout" id="mobileSignOut" type="button"><span aria-hidden="true">↗</span> Log out</button>
       </nav>
       <div class="stage-scroll" id="stageScroll">
@@ -82,7 +82,7 @@
             <div class="artist-grid" id="nepaliArtists"></div>
           </section>
           <section class="content-section" id="recentSection">
-            <div class="section-heading"><div><span class="eyebrow">BACK AGAIN</span><h2>Recently played</h2></div></div>
+            <div class="section-heading"><div><span class="eyebrow">BACK AGAIN</span><h2>Recently played</h2></div><button class="text-button" data-view="history">View history <span>↗</span></button></div>
             <div class="track-list compact-list" id="recentTracks"></div>
           </section>
         </section>
@@ -92,6 +92,33 @@
           <div class="filter-row"><div class="filter-pills" id="libraryFilters"><button class="filter-pill active" data-filter="all">All tracks</button><button class="filter-pill" data-filter="synth">Studio originals</button><button class="filter-pill" data-filter="local">Your audio</button></div><span class="result-count" id="libraryCount"></span></div>
           <div class="track-list" id="libraryTracks"></div>
         </section>
+
+        <section id="searchView" class="view hidden">
+          <div class="page-heading">
+            <span class="eyebrow">FIND YOUR NEXT FAVORITE</span>
+            <h1>Search</h1>
+            <p id="searchSummary">Songs, albums, artists, and playlists in your listening room.</p>
+          </div>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">IN YOUR LIBRARY</span><h2>Songs</h2></div></div>
+            <div class="track-list" id="searchTracks"></div>
+          </section>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">COLLECTIONS</span><h2>Albums</h2></div></div>
+            <div class="playlist-grid" id="searchAlbums"></div>
+          </section>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">CREATORS</span><h2>Artists</h2></div></div>
+            <div class="artist-grid" id="searchArtists"></div>
+          </section>
+          <section class="content-section">
+            <div class="section-heading"><div><span class="eyebrow">YOUR COLLECTION</span><h2>Playlists</h2></div></div>
+            <div class="playlist-grid" id="searchPlaylists"></div>
+          </section>
+        </section>
+
+        <section id="albumView" class="view hidden"><div id="albumDetail"></div></section>
+        <section id="artistView" class="view hidden"><div id="artistDetail"></div></section>
 
         <section id="playlistsView" class="view hidden">
           <div class="page-heading page-heading-row"><div><span class="eyebrow">A MOOD OF YOUR MAKING</span><h1>Your playlists</h1><p>Gather the sounds that belong together.</p></div><button class="button button-primary" id="newPlaylistPage">＋ New playlist</button></div>
@@ -107,8 +134,17 @@
           <div class="track-list" id="likedTracks"></div>
         </section>
 
+        <section id="historyView" class="view hidden">
+          <div class="page-heading">
+            <span class="eyebrow">BACK IN THE MOMENT</span>
+            <h1>Listening history</h1>
+            <p>Your 12 most recently played tracks, saved on this device.</p>
+          </div>
+          <div class="track-list" id="historyTracks"></div>
+        </section>
+
         <section id="adminView" class="view hidden">
-          <div class="page-heading page-heading-row db-page-heading"><div><span class="eyebrow">YOUR PRIVATE CONTROL ROOM</span><h1>Database &amp; studio sync</h1><p>Keep your listening room local, or connect a server through an explicit adapter.</p></div><span class="local-badge">◈ ADMIN WORKSPACE</span></div>
+          <div class="page-heading page-heading-row db-page-heading"><div><span class="eyebrow">YOUR STUDIO CONTROL ROOM</span><h1>Database &amp; studio sync</h1><p>Keep your listening room local, or connect a server through an explicit adapter.</p></div><span class="local-badge">◈ STUDIO WORKSPACE</span></div>
 
           <section class="db-status-banner" aria-labelledby="dbStatusTitle">
             <div class="db-status-copy"><span class="db-status-icon" aria-hidden="true">⌁</span><div><span class="db-kicker">CURRENT WORKSPACE</span><h2 id="dbStatusTitle">Local Browser Mode</h2><p id="dbStatusDescription">Your library is saved on this device. No database server is connected.</p></div></div>
@@ -190,7 +226,7 @@
                 <div class="form-actions"><label class="button button-quiet file-label">↑ Choose audio<input id="adminAudioInput" type="file" accept="audio/*" hidden></label><span id="adminFileName" class="file-name">or publish a synth preview</span><button class="button button-primary" type="submit">Publish track</button></div>
               </form>
             </section>
-          </div>
+          </section>
           <section class="studio-card catalog-card db-inspector-card">
             <div class="db-inspector-heading"><div><span class="db-kicker">LOCAL BROWSER STORAGE</span><h2>Data inspector</h2><p>Review your catalog and remove local records you no longer need.</p></div><span class="result-count" id="catalogCount">0 TRACKS</span></div>
             <div class="db-inspector-tools"><label class="db-inspector-search"><span aria-hidden="true">⌕</span><input id="catalogFilter" type="search" placeholder="Filter by track, artist, or album" aria-label="Filter tracks in data inspector"></label><label class="db-source-filter"><span>Source</span><select id="catalogSourceFilter" aria-label="Filter tracks by source"><option value="all">All sources</option><option value="local">Local Blob</option><option value="url">Audio URL</option><option value="synth">Synth</option><option value="db">DB Record</option></select></label></div>
@@ -208,7 +244,18 @@
       <div class="now-track"><div><h3 id="nowTitle">Choose a track</h3><p id="nowArtist">Your next favorite is waiting.</p></div><button class="like-button" id="nowLike" aria-label="Like track" title="Like track">♡</button></div>
       <div class="now-meta"><span id="nowAlbum">NMStudio originals</span><span id="nowSource" class="source-tag">STUDIO</span></div>
       <section class="queue-section"><div class="queue-heading"><h3>Up next</h3><span id="queueCount">0 tracks</span></div><div id="queueList" class="queue-list"></div></section>
+<<<<<<< HEAD
       <section class="eq-panel"><div class="eq-heading"><span>LISTENING EQ</span><button id="eqReset" class="text-button">Reset</button></div></section>
+=======
+      <section class="eq-panel">
+        <div class="eq-heading"><span>LISTENING EQ</span><button id="eqReset" class="text-button">Reset</button></div>
+        <div class="eq-sliders">
+          <label><input id="eqLow" type="range" min="-12" max="12" value="0" aria-label="Bass"><span>BASS</span></label>
+          <label><input id="eqMid" type="range" min="-12" max="12" value="0" aria-label="Midrange"><span>MID</span></label>
+          <label><input id="eqHigh" type="range" min="-12" max="12" value="0" aria-label="Treble"><span>TREBLE</span></label>
+        </div>
+      </section>
+>>>>>>> 8b7630f (commit)
     </aside>
 
     <footer class="transport panel" aria-label="Audio player">
@@ -227,15 +274,14 @@
       <span class="eyebrow">MAKE YOURSELF AT HOME</span><h1 id="authTitle">Your music.<br><em>Your space.</em></h1><p class="auth-intro">Sign in each time you open NMStudio. Your local library stays on this device.</p>
       <div class="auth-tabs"><button class="active" data-auth-tab="signin">Sign in</button><button data-auth-tab="signup">Create account</button></div>
       <form id="signInForm" class="auth-form">
-        <label>Email<input name="email" type="email" autocomplete="username" required placeholder="you@example.com"></label>
+        <label>Email or username<input name="email" type="text" autocomplete="username" required placeholder="Email or username"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
         <button class="button button-primary auth-submit" type="submit">Enter your listening room <span>→</span></button>
       </form>
       <form id="signUpForm" class="auth-form hidden">
         <label>Your name<input name="name" autocomplete="name" required maxlength="50" placeholder="How should we call you?"></label>
         <label>Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
-        <label>Password<input name="password" type="password" autocomplete="new-password" minlength="4" required placeholder="At least 4 characters"></label>
-        <label>Account role<select name="role"><option value="customer">Customer · listen & make playlists</option><option value="admin">Admin · manage your local catalog</option></select></label>
+        <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
         <button class="button button-primary auth-submit" type="submit">Create local account <span>→</span></button>
       </form>
       <p class="auth-disclaimer">Local accounts only · Not a secure authentication service</p>
